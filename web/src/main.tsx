@@ -1,0 +1,50 @@
+import "@fontsource-variable/inter-tight";
+import "./styles.css";
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { createApiClient } from "./api/client";
+import { App } from "./App";
+import { disabledAuth, type AuthService } from "./auth/types";
+import { ConfigErrorScreen } from "./components/ConfigErrorScreen";
+import { ParticleField } from "./components/ParticleField";
+import { ConfigError, parseConfig, type AppConfig } from "./config";
+
+const root = createRoot(document.getElementById("root")!);
+
+async function start() {
+  let config: AppConfig;
+  try {
+    config = parseConfig(import.meta.env);
+  } catch (error) {
+    const problems = error instanceof ConfigError ? error.problems : [String(error)];
+    root.render(
+      <StrictMode>
+        <ParticleField />
+        <ConfigErrorScreen problems={problems} />
+      </StrictMode>,
+    );
+    return;
+  }
+
+  let auth: AuthService = disabledAuth;
+  if (config.authEnabled && config.cognito) {
+    // Loaded on demand so a build with auth disabled never ships Amplify.
+    const { createCognitoAuthService } = await import("./auth/cognito");
+    auth = createCognitoAuthService(config.cognito);
+  }
+
+  const api = createApiClient({
+    baseUrl: config.apiBaseUrl,
+    getAccessToken: () => auth.getAccessToken(),
+    requireToken: auth.enabled,
+  });
+
+  root.render(
+    <StrictMode>
+      <ParticleField />
+      <App api={api} auth={auth} />
+    </StrictMode>,
+  );
+}
+
+void start();

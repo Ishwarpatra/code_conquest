@@ -1,0 +1,35 @@
+{
+  "name": "aws-serverless-starter",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A free-tier-aware AWS serverless starter using TypeScript, CDK, Lambda, API Gateway, and DynamoDB.",
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "cdk": "cdk",
+    "cdk:synth": "cdk synth",
+    "cdk:diff": "cdk diff",
+    "cdk:deploy": "cdk deploy",
+    "cdk:destroy": "cdk destroy"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "3.1189.0",
+    "@aws-sdk/lib-dynamodb": "3.1189.0",
+    "aws-cdk-lib": "2.279.0",
+    "constructs": "10.8.1"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "8.10.165",
+    "@types/node": "26.6.12",
+    "aws-cdk": "2.1150.0",
+    "esbuild": "0.28.2",
+    "tsx": "4.23.16",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

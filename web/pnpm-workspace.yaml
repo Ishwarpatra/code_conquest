@@ -1,0 +1,7 @@
+# The frontend is its own pnpm workspace root so installing it never touches
+# the backend's lockfile or dependencies in the parent directory.
+packages:
+  - "."
+
+allowBuilds:
+  esbuild: true
