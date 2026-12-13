@@ -1,8 +1,6 @@
 /** Domain types for the codeconquest AI project audit platform. */
 
 export type Role = "team" | "reviewer" | "admin";
-export type Stage = 1 | 2 | 3;
-export const STAGES: readonly Stage[] = [1, 2, 3];
 
 export interface UserProfile {
   id: string;
@@ -10,23 +8,32 @@ export interface UserProfile {
   role: Role;
   /** Job title shown to others, e.g. "Data Privacy and Security Officer". */
   title: string;
-  /** Stages this reviewer is assigned to by default on new projects. */
-  stages: Stage[];
   createdAt: string;
   updatedAt: string;
 }
 
+/**
+ * Project lifecycle:
+ * awaiting_upload → analysing → insights → questions → judging → (rejected | judge_approved)
+ * judge_approved → scored (fast track) | council_discuss → council_questions → council_debate → scored
+ * `judging`, `council_discuss` and `council_debate` are worked on in the background by an AI step.
+ */
 export type ProjectStatus =
   | "awaiting_upload"
   | "analysing"
+  | "insights"
   | "questions"
-  | "stage1"
-  | "fixes_needed"
-  | "stage2"
+  | "judging"
   | "rejected"
-  | "stage3"
+  | "judge_approved"
+  | "council_discuss"
+  | "council_questions"
+  | "council_debate"
   | "scored"
   | "attention";
+
+/** Statuses where an AI step runs in the background. */
+export const AI_WORKING: readonly ProjectStatus[] = ["judging", "council_discuss", "council_debate"];
 
 export type Severity = "high" | "medium" | "low";
 export type FindingCategory = "feasibility" | "value" | "validity" | "privacy" | "ethics" | "quality";
@@ -37,6 +44,16 @@ export interface Evidence {
   file: string;
   location?: string;
   excerpt?: string;
+}
+
+/** A short, AI-written way to fix one finding. It is only shown; it is never applied or run. */
+export interface FixSuggestion {
+  status: "working" | "done" | "failed";
+  explanation?: string;
+  before?: string;
+  after?: string;
+  message?: string;
+  at: string;
 }
 
 export interface Finding {
@@ -53,9 +70,10 @@ export interface Finding {
   addedBy?: string;
   dismissedBy?: string;
   dismissReason?: string;
+  suggestion?: FixSuggestion;
 }
 
-export type QuestionCategory = "feasibility" | "value" | "validity" | "conflict";
+export type QuestionCategory = "feasibility" | "value" | "validity" | "alternatives" | "conflict";
 
 export interface JudgeQuestion {
   id: string;
@@ -86,8 +104,6 @@ export interface Insights {
   droppedFindings: number;
 }
 
-export type Decision = "pass" | "fixes" | "accept" | "reject" | "score";
-
 export const CRITERIA = [
   { id: "feasibility", label: "Feasibility", weight: 25 },
   { id: "value", label: "Value", weight: 25 },
@@ -98,21 +114,6 @@ export const CRITERIA = [
 export type CriterionId = (typeof CRITERIA)[number]["id"];
 export type Ratings = Record<CriterionId, number>;
 
-export interface Review {
-  id: string;
-  version: number;
-  stage: Stage;
-  reviewerId: string;
-  reviewerName: string;
-  reviewerTitle: string;
-  decision: Decision;
-  comment: string;
-  fixes: string[];
-  checklist: Record<string, boolean>;
-  ratings?: Ratings;
-  createdAt: string;
-}
-
 export type Band = "approved" | "conditional" | "not_approved";
 
 export interface ScoreResult {
@@ -120,8 +121,101 @@ export interface ScoreResult {
   total: number;
   band: Band;
   breakdown: { criterion: CriterionId; label: string; weight: number; rating: number; points: number }[];
+  /** Number of AI raters averaged: council members, or 1 for a fast-track judge score. */
   reviewers: number;
   scoredAt: string;
+}
+
+/** The AI Judge's decision after the team answered its questions. */
+export interface JudgeVerdict {
+  version: number;
+  decision: "approve" | "reject";
+  summary: string;
+  reasons: string[];
+  /** Used as the score when the council is skipped on the fast track. */
+  ratings: Ratings;
+  analyser: string;
+  decidedAt: string;
+}
+
+/* ------------------------------ AI Council ------------------------------ */
+
+export type MemberId =
+  | "caio"
+  | "legal"
+  | "privacy"
+  | "ethics"
+  | "domain"
+  | "advisor"
+  | "qa"
+  | "security"
+  | "validator"
+  | "data_quality"
+  | "finance"
+  | "oss_ip"
+  | "mlops"
+  | "sector";
+
+/** fast = no council needed by default; standard = a small panel; full = a large panel. */
+export type CouncilTier = "fast" | "standard" | "full";
+export type Vote = "approve" | "conditional" | "against";
+
+export interface CouncilSeat {
+  id: MemberId;
+  /** Why this officer was called, shown next to the seat. */
+  why: string;
+}
+
+export interface CouncilPlan {
+  tier: CouncilTier;
+  reason: string;
+  /** In seating order (shuffled once, when the plan is made). */
+  seats: CouncilSeat[];
+  /** Specialists that were triggered but did not fit in the room. */
+  dropped: MemberId[];
+}
+
+export interface CouncilStatement {
+  member: MemberId;
+  text: string;
+  concerns: string[];
+}
+
+export interface CouncilQuestion {
+  id: string;
+  member: MemberId;
+  question: string;
+  answer?: string;
+  answeredAt?: string;
+}
+
+export interface DebateTurn {
+  member: MemberId;
+  to?: MemberId;
+  text: string;
+}
+
+export interface CouncilStance {
+  member: MemberId;
+  vote: Vote;
+  reasoning: string;
+  ratings: Ratings;
+}
+
+export interface Council {
+  version: number;
+  plan: CouncilPlan;
+  /** 0 = not convened, 1 = initial discussion, 2 = questions for the team, 3 = debate and consensus. */
+  phase: 0 | 1 | 2 | 3;
+  statements: CouncilStatement[];
+  questions: CouncilQuestion[];
+  debate: DebateTurn[];
+  stances: CouncilStance[];
+  /** Fixable issues the council attaches to its score. */
+  conditions: string[];
+  summary: string;
+  analyser?: string;
+  completedAt?: string;
 }
 
 export interface AuditEvent {
@@ -152,12 +246,14 @@ export interface Project {
   /** Key the next upload must use; anything else is ignored by the pipeline. */
   pendingUploadKey?: string;
   file?: UploadedFile;
-  assignments: Record<"1" | "2" | "3", string[]>;
   insights?: Insights;
   findings: Finding[];
   questions: JudgeQuestion[];
-  reviews: Review[];
+  verdict?: JudgeVerdict;
+  council?: Council;
   score?: ScoreResult;
+  /** Set when a background AI step failed; the owner can retry it. */
+  aiError?: string;
   failure?: string;
   audit: AuditEvent[];
   createdAt: string;
@@ -166,45 +262,20 @@ export interface Project {
   rev: number;
 }
 
-export const STAGE_INFO: Record<Stage, { title: string; outcome: string; checklist: { id: string; label: string }[] }> = {
-  1: {
-    title: "Fix",
-    outcome: "List of fixes, or pass to Stage 2",
-    checklist: [
-      { id: "code_matches", label: "Does the code match the description?" },
-      { id: "personal_data", label: "Is personal data protected?" },
-      { id: "secrets", label: "Are secrets kept out of the code?" },
-      { id: "business_need", label: "Is the business need clear?" },
-    ],
-  },
-  2: {
-    title: "Decide",
-    outcome: "Accept, or reject with a short description",
-    checklist: [
-      { id: "lawful", label: "Is the data use lawful and consented?" },
-      { id: "fairness", label: "Is unfair treatment of groups ruled out?" },
-      { id: "harm", label: "Is the harm from a wrong answer acceptable?" },
-    ],
-  },
-  3: {
-    title: "Full review",
-    outcome: "Approval score out of 100",
-    checklist: [
-      { id: "resolved", label: "Are earlier issues resolved?" },
-      { id: "worth_risk", label: "Is the value worth the risk?" },
-      { id: "monitoring", label: "Can it be monitored and switched off?" },
-    ],
-  },
-};
+/** A background AI step, run by the pipeline Lambda (or in-process locally). */
+export type AiTask =
+  | { task: "verdict"; projectId: string; version: number }
+  | { task: "council_discuss"; projectId: string; version: number }
+  | { task: "council_debate"; projectId: string; version: number }
+  | { task: "suggest_fix"; projectId: string; version: number; findingId: string };
 
 /** Limits that keep project items well under DynamoDB's 400 KB item size. */
 export const LIMITS = {
   nameMax: 120,
   descriptionMax: 4000,
-  commentMax: 2000,
   answerMax: 2000,
-  fixesMax: 20,
   findingsMax: 80,
   auditMax: 300,
-  reviewsMax: 200,
+  suggestionsMax: 12,
+  councilQuestionsMax: 5,
 } as const;

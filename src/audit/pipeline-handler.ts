@@ -2,8 +2,10 @@ import { BedrockRuntimeClient } from "@aws-sdk/client-bedrock-runtime";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { S3Client } from "@aws-sdk/client-s3";
 import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
+import { runAiTask } from "./ai-tasks";
 import { HeuristicAnalyzer, type Analyzer } from "./analyzer";
 import { BedrockAnalyzer } from "./bedrock";
+import type { AiTask } from "./model";
 import { runStep, type StepState } from "./pipeline";
 import { S3FileStorage } from "./storage";
 import { DynamoAuditStore } from "./store";
@@ -23,7 +25,16 @@ const deps = {
   maxUploadBytes: Number(process.env.MAX_UPLOAD_BYTES) || undefined,
 };
 
-/** Step Functions task: { step, state } → next state. */
-export async function handler(event: { step: string; state: StepState }): Promise<StepState> {
+/**
+ * Two kinds of event:
+ * - Step Functions task: { step, state } → next state (the analysis pipeline).
+ * - Background AI task from the API: { task, projectId, version, ... } (verdict, council, fix suggestion).
+ *   Failures are recorded on the project, so this never throws and Lambda never retries a paid model call.
+ */
+export async function handler(event: { step: string; state: StepState } | AiTask): Promise<StepState | undefined> {
+  if ("task" in event) {
+    await runAiTask(event, deps);
+    return undefined;
+  }
   return runStep(event.step, event.state, deps);
 }

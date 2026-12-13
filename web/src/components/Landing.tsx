@@ -6,9 +6,9 @@ import { Notice } from "./ui";
 
 const STEPS = [
   ["Upload", "Notebooks, archives or source files. Code is read, never run."],
-  ["AI Insights", "Amazon Bedrock summarises the project and lists risks, with file references and fixes."],
-  ["AI Judge", "Compares the team's claims with the code and asks 2 or 3 pointed questions."],
-  ["Three human stages", "Fix, then accept or reject, then a full review with a score out of 100."],
+  ["AI Insights", "Amazon Bedrock reads the code, lists the issues with file references, and can show a small fix for each."],
+  ["AI Judge", "A robot judge compares the team's claims with the code, asks pointed questions, then approves or rejects."],
+  ["AI Council", "Specialist robots, as many as the project needs, discuss it, question the team, debate, and agree a score out of 100."],
 ];
 
 export function Landing({
@@ -29,7 +29,7 @@ export function Landing({
         <h1 id="landing-title">Ship AI that has been checked.</h1>
         <p className="lede">
           {brand.appName} reviews the actual project files, questions the team where their claims and code disagree,
-          and gives fixes first. Reviewers then take each project through three stages. AI assists; humans decide.
+          and shows fixes first. An AI Judge then approves or rejects, and an AI Council of triangle robots scores what is approved.
         </p>
         <ol className="flow">
           {STEPS.map(([title, text], i) => (
@@ -58,8 +58,8 @@ export function Landing({
 function DemoPicker({ users, onPick, notice }: { users: UserProfile[]; onPick: (id: string) => void; notice?: string | undefined }) {
   const groups: { title: string; hint: string; users: UserProfile[] }[] = [
     { title: "Project teams", hint: "Upload a project, answer the AI Judge, apply fixes.", users: users.filter((u) => u.role === "team") },
-    { title: "Reviewers", hint: "Each is assigned to one stage by default.", users: users.filter((u) => u.role === "reviewer") },
-    { title: "Admin", hint: "Manages roles and assigns reviewers.", users: users.filter((u) => u.role === "admin") },
+    { title: "Reviewers", hint: "Read everything, and can add or dismiss findings.", users: users.filter((u) => u.role === "reviewer") },
+    { title: "Admin", hint: "Manages roles.", users: users.filter((u) => u.role === "admin") },
   ];
   return (
     <div className="card picker">
@@ -80,7 +80,6 @@ function DemoPicker({ users, onPick, notice }: { users: UserProfile[]; onPick: (
                       <strong>{u.name}</strong>
                       <span>{u.title || ROLE[u.role]}</span>
                     </span>
-                    {u.stages.length ? <span className="pill pill-sm">Stage {u.stages.join(", ")}</span> : null}
                   </button>
                 </li>
               ))}

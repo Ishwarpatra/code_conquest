@@ -3,7 +3,7 @@
 The web app in `web/` uses only the routes below. Request and response bodies are JSON. Errors are JSON with a stable `error` code and, for the audit routes, a human-readable `message`:
 
 ```json
-{ "error": "stage_not_open", "message": "Stage 1 is open, not Stage 2." }
+{ "error": "not_ready", "message": "The AI Judge has not approved this version yet." }
 ```
 
 Clients must not assume every response has a JSON body: `DELETE /items/{id}` returns 204 with no body, and gateways or proxies can return empty or HTML error pages. API Gateway's JWT authorizer answers `401 {"message":"Unauthorized"}` without an `error` field.
@@ -37,20 +37,22 @@ Roles (`team`, `reviewer`, `admin`) and reviewer titles are stored by the API, n
 
 | Method | Path | Who | Request | Success |
 | --- | --- | --- | --- | --- |
-| GET | `/config` | anyone | — | `{ authMode, maxUploadBytes, criteria, stages, demoUsers }` |
+| GET | `/config` | anyone | — | `{ authMode, maxUploadBytes, criteria, demoUsers }` |
 | GET | `/me` | signed in | — | `{ user }` |
 | PUT | `/me` | signed in | `{ name, title? }` | `{ user }` |
 | GET | `/users` | reviewer, admin | — | `{ users }` |
-| PUT | `/users/{id}` | admin | `{ role?, title?, stages? }` | `{ user }` |
+| PUT | `/users/{id}` | admin | `{ role?, title? }` | `{ user }` |
 | GET | `/projects` | signed in | — | `{ projects: ProjectSummary[] }` (teams see only their own) |
 | POST | `/projects` | team, admin | `{ name, description, fileName, fileSize }` | 201 `{ project, upload }` |
 | GET | `/projects/{id}` | owner, reviewer, admin | — | `{ project }` |
 | POST | `/projects/{id}/versions` | owner | `{ fileName, fileSize }` | 201 `{ project, upload }` |
 | POST | `/projects/{id}/answers` | owner | `{ answers: [{ questionId, answer }] }` | `{ project }` |
-| POST | `/projects/{id}/reviews` | assigned reviewer | `{ stage, decision, comment?, fixes?, checklist?, ratings? }` | 201 `{ project }` |
+| POST | `/projects/{id}/advance` | owner | `{ convene? }` | `{ project }`. From `insights`: starts the AI Judge. From `judge_approved`: sends the project to the AI Council (or, on the fast track, scores it from the judge's ratings; `convene: true` opens a council anyway) |
+| POST | `/projects/{id}/council/answers` | owner | `{ answers: [{ questionId, answer }] }` | `{ project }`. The council's own questions; the debate starts once all are answered |
+| POST | `/projects/{id}/retry` | owner | — | `{ project }`. Runs a failed background AI step again |
+| POST | `/projects/{id}/findings/{findingId}/suggest` | owner, reviewer, admin | — | `{ project }`. "Help me fix this": a short Bedrock-written explanation and code edit, stored on `finding.suggestion`. It is shown only; nothing is applied or run |
 | POST | `/projects/{id}/findings` | reviewer, admin | `{ title, severity, category, file?, fix? }` | 201 `{ project }` |
 | PATCH | `/projects/{id}/findings/{findingId}` | reviewer, admin | `{ status: "dismissed", reason }` or `{ status: "open" }` | `{ project }` |
-| PUT | `/projects/{id}/assignments` | admin | `{ "1"?: [userId], "2"?: [...], "3"?: [...] }` | `{ project }` |
 | GET | `/projects/{id}/report` | owner, reviewer, admin | — | `{ report }` |
 
 A team member asking for another team's project gets `404 not_found`, so projects are not revealed by ID.
@@ -69,24 +71,25 @@ Accepted uploads: `.zip`, `.tar.gz`/`.tgz`, `.ipynb`, or a single source/doc fil
 
 ### Project status
 
-`awaiting_upload` → `analysing` → `questions` (AI Judge questions open) → `stage1` → `stage2` → `stage3` → `scored`
+`awaiting_upload` → `analysing` → `insights` (AI Insights ready; the owner chooses whether to continue) → `questions` (AI Judge questions open) → `judging` → `judge_approved` → `council_discuss` → `council_questions` → `council_debate` → `scored`
 
-Side states: `fixes_needed` (Stage 1 asked for fixes; the owner uploads a new version and Stage 1 repeats), `rejected` (Stage 2 rejected; the owner may submit a new version as a fresh review), `attention` (analysis failed; `failure` explains why and the owner can upload again).
+Side states: `rejected` (the AI Judge rejected this version; the owner uploads a new version as a fresh review), `attention` (analysis failed; `failure` explains why and the owner can upload again). On the fast track `judge_approved` goes straight to `scored`.
 
-### Review rules
+`judging`, `council_discuss` and `council_debate` are background AI steps: the API saves the status and starts the step asynchronously, and the app polls `GET /projects/{id}` until the status moves on. If a step fails, the status stays and `project.aiError` explains why; the owner calls `POST /projects/{id}/retry`. `project.verdict` holds the judge's decision (`approve` or `reject`, a summary, reasons and ratings), and `project.council` holds the plan, the three phases and the stances.
 
-- A stage opens only after the one before it passes. Stage 1 opens once every AI Judge question for the current version is answered.
-- Only reviewers assigned to the open stage can decide, once each per version. Reviewers can't review their own project.
-- Every configured checklist item must be checked before a Stage 1 pass, Stage 2 acceptance, or Stage 3 score. Fixes and rejection decisions may record unchecked items as evidence of issues found.
-- Stage 1: `pass`, or `fixes` with a list of fixes or a comment. Any `fixes` → `fixes_needed`.
-- Stage 2: `accept`, or `reject` with a non-empty `comment` (`reason_required` otherwise). Any `reject` → `rejected`.
-- Stage 3: `score` with `ratings` for every criterion as whole numbers 0–10.
-- A project moves on only when every assigned reviewer has approved.
-- Score = Σ (rating / 10 × weight), averaging each criterion across Stage 3 reviewers. Weights: feasibility 25, value 25, real-world validity 20, privacy and security 15, ethics and compliance 15. Bands: 75+ `approved`, 50–74 `conditional`, below 50 `not_approved`.
+### AI Judge and AI Council rules
+
+- The old three human stages are gone. The AI Judge and AI Council decide; reviewers have read-only access and may add or dismiss findings (a dismissal needs a reason). Every AI verdict, council phase and score is written to the audit log.
+- AI Insights lists the issues. The owner then chooses to continue, or fixes things and uploads a new version (allowed from `awaiting_upload`, `insights`, `rejected` and `attention`).
+- The AI Judge asks 2 to 4 questions (feasibility, value, validity, "does this already exist?", claim-versus-code conflicts). Once all are answered it approves or rejects.
+- After approval the owner is asked whether to continue. The council is sized by rule from the project: a **fast** track (one small, clean file, nothing regulated) needs no council; a **standard** council is the four standing members plus specialists the findings call for; a **full** council seats all seven core members plus specialists, up to 12 seats. `council.plan` lists every seat with the reason it was called. The thresholds live in `SIZING` in `src/audit/council.ts`.
+- Phase 1: each member speaks from their own area. Phase 2: the council asks the team its own questions, different from the judge's. Phase 3: members debate, take stances (`approve`, `conditional`, `against`) with ratings for the five criteria, and agree conditions to fix.
+- Score = Σ (rating / 10 × weight), averaging each criterion across the council's stances (or the judge's ratings on the fast track). Weights: feasibility 25, value 25, real-world validity 20, privacy and security 15, ethics and compliance 15. Bands: 75+ `approved` (green), 50–74 `conditional` (amber), below 50 `not_approved` (red). The UI shows the band as a colour, not as accepted or rejected.
+- Everything the team writes is masked before a model sees it. Each council phase is one Bedrock call.
 
 ### Error codes
 
-`invalid_json`, `invalid_request`, `payload_too_large`, `unsupported_file_type`, `file_too_large`, `demo_user_required`, `unknown_demo_user`, `unauthorized`, `forbidden`, `not_found`, `stage_not_open`, `already_reviewed`, `reason_required`, `answers_closed`, `upload_not_allowed`, `too_many_findings`.
+`invalid_json`, `invalid_request`, `payload_too_large`, `unsupported_file_type`, `file_too_large`, `demo_user_required`, `unknown_demo_user`, `unauthorized`, `forbidden`, `not_found`, `answers_closed`, `not_ready`, `upload_not_allowed`, `too_many_findings`, `suggestion_running`, `too_many_suggestions`.
 
 ## Starter routes (unchanged)
 

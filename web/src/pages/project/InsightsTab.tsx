@@ -2,14 +2,16 @@ import { useState, type FormEvent } from "react";
 import { messageFrom } from "../../api/errors";
 import type { Finding, FindingCategory, Project, Severity } from "../../api/types";
 import { SeverityTag } from "../../components/StatusPill";
-import { Notice } from "../../components/ui";
+import { Notice, Spinner } from "../../components/ui";
+import { UploadForm } from "../../components/UploadForm";
 import { fullDate } from "../../format";
+import { href, navigate } from "../../router";
 import { useSession } from "../../session/Session";
 import { CATEGORY, SEVERITY_ORDER } from "../../status";
 
 const SOURCE: Record<Finding["source"], string> = { ai: "AI", scanner: "Scanner", reviewer: "Reviewer" };
 
-export function InsightsTab({ project: p, onChange }: { project: Project; onChange: (p: Project) => void }) {
+export function InsightsTab({ project: p, onChange, reload }: { project: Project; onChange: (p: Project) => void; reload: () => void }) {
   const { user } = useSession();
   const insights = p.insights?.version === p.version ? p.insights : undefined;
   const findings = p.findings
@@ -24,6 +26,7 @@ export function InsightsTab({ project: p, onChange }: { project: Project; onChan
 
   return (
     <div className="insights">
+      {p.status === "insights" && p.ownerId === user.id ? <ContinueGate project={p} onChange={onChange} reload={reload} /> : null}
       <section className="card insights-summary" aria-labelledby="summary-h">
         <h2 id="summary-h" className="card-title">Summary</h2>
         <p>{insights.summary}</p>
@@ -67,12 +70,103 @@ export function InsightsTab({ project: p, onChange }: { project: Project; onChan
   );
 }
 
+const canAskFor = (p: Project) => p.status !== "analysing" && p.status !== "awaiting_upload" && p.status !== "attention";
+
+/** "Help me fix this": a short AI-written answer with a small code edit. It is only shown, never applied or run. */
+function FixHelp({ finding: f, canAsk, asking, onAsk, error }: { finding: Finding; canAsk: boolean; asking: boolean; onAsk: () => void; error: string | null }) {
+  const s = f.suggestion;
+  if (s?.status === "working" || asking) {
+    return (
+      <div className="fix-help working" role="status" aria-live="polite">
+        <Spinner /> <span>Writing a fix for this…</span>
+      </div>
+    );
+  }
+  if (s?.status === "done") {
+    return (
+      <div className="fix-help">
+        <p className="fix-help-title"><span className="tri-mark" aria-hidden="true" /> How to fix this</p>
+        <p>{s.explanation}</p>
+        {s.before ? <pre className="code code-before" aria-label="Before"><code>{s.before}</code></pre> : null}
+        {s.after ? <pre className="code code-after" aria-label="After"><code>{s.after}</code></pre> : null}
+        <p className="hint">This is a suggestion only. Nothing was changed or run.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="fix-help">
+      {s?.status === "failed" ? <p className="field-error" role="alert">{s.message ?? "The fix couldn't be written."}</p> : null}
+      {error ? <p className="field-error" role="alert">{error}</p> : null}
+      {canAsk ? (
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onAsk}>
+          {s?.status === "failed" ? "Try again" : "Help me fix this"}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/** After AI Insights: ask before moving on, so the team can fix things first. */
+function ContinueGate({ project: p, onChange, reload }: { project: Project; onChange: (p: Project) => void; reload: () => void }) {
+  const { api } = useSession();
+  const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function go() {
+    setBusy(true);
+    setError(null);
+    try {
+      onChange(await api.advance(p.id));
+      navigate(href.project(p.id, "judge"));
+    } catch (e) {
+      setError(messageFrom(e));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card gate" aria-labelledby="gate-h">
+      <span className="gate-tri" aria-hidden="true" />
+      <div className="gate-body">
+        <h2 id="gate-h" className="card-title">Continue to the AI Judge?</h2>
+        <p>
+          The AI Judge asks the team a few sharp questions about feasibility, value and whether this already exists, then approves or rejects.
+          You can use “Help me fix this” on the findings first, and upload a new version if you change something.
+        </p>
+        {error ? <Notice tone="error">{error}</Notice> : null}
+        <div className="row-actions">
+          <button type="button" className="btn" onClick={go} disabled={busy}>{busy ? "Starting…" : "Yes, continue to the AI Judge"}</button>
+          <button type="button" className="btn btn-ghost" onClick={() => setUploading((u) => !u)} aria-expanded={uploading}>
+            {uploading ? "Never mind" : "Fix first and upload a new version"}
+          </button>
+        </div>
+        {uploading ? <UploadForm projectId={p.id} onUploaded={reload} /> : null}
+      </div>
+    </section>
+  );
+}
+
 function FindingRow({ project, finding: f, canOverride, onChange }: { project: Project; finding: Finding; canOverride: boolean; onChange: (p: Project) => void }) {
   const { api } = useSession();
   const [dismissing, setDismissing] = useState(false);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const canAsk = f.status === "open" && canAskFor(project);
+
+  async function help() {
+    setAsking(true);
+    setError(null);
+    try {
+      onChange(await api.suggestFix(project.id, f.id));
+    } catch (e) {
+      setError(messageFrom(e));
+    } finally {
+      setAsking(false);
+    }
+  }
 
   async function update(status: "open" | "dismissed") {
     if (status === "dismissed" && !reason.trim()) {
@@ -106,6 +200,7 @@ function FindingRow({ project, finding: f, canOverride, onChange }: { project: P
         {f.evidence.excerpt ? <span className="excerpt"> — {f.evidence.excerpt}</span> : null}
       </p>
       {f.fix ? <p className="finding-fix"><strong>Suggested fix:</strong> {f.fix}</p> : null}
+      <FixHelp finding={f} canAsk={canAsk} asking={asking} onAsk={help} error={canOverride ? null : error} />
       {f.status === "dismissed" ? <p className="dim small">Dismissed by {f.dismissedBy}: {f.dismissReason}</p> : null}
       {canOverride ? (
         <div className="finding-actions">

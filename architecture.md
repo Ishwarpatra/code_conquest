@@ -29,15 +29,18 @@ flowchart LR
     INSIGHTS -->|cache and results| S3
     JUDGE -->|findings, answers, audit events| DB
     API -->|review and report routes| HANDLER
-    subgraph C[4. Three-stage human review]
-      FIX[Stage 1<br/>Fix] --> DECIDE[Stage 2<br/>Legal and ethics decision]
-      DECIDE --> FULL[Stage 3<br/>Full review and ratings]
-      FIX -->|Fixes requested| REUPLOAD[Owner uploads new version]
+    subgraph C[4. AI Judge and AI Council]
+      GATE1{Continue?} --> VERDICT[AI Judge<br/>questions, then approve or reject]
+      VERDICT -->|reject| REUPLOAD[Owner uploads new version]
       REUPLOAD --> EXTRACT
+      VERDICT -->|approve| GATE2{Council needed?}
+      GATE2 -->|fast track| FAST[Judge ratings give the score]
+      GATE2 -->|standard or full| COUNCIL[Council: discuss, ask the team, debate]
     end
-    JUDGE --> FIX
+    JUDGE --> GATE1
     DB --> SCORE[5. Weighted score and report]
-    FULL -->|all assigned reviewers complete| DB
+    FAST --> DB
+    COUNCIL -->|stances and ratings| DB
     SCORE --> WEB
 ```
 
@@ -45,7 +48,8 @@ flowchart LR
 2. `POST /projects` stores the project and returns a presigned POST limited to one key and the size limit. The browser uploads straight to S3.
 3. The upload's EventBridge event starts the state machine: **start → extract → scan → analyse → judge**. Each task is retried; a catch runs **fail**, which marks the project for attention with a message.
 4. Each step updates `status`, `progress` and `progressLabel`, which the web app polls. Unmasked extracted text is deleted immediately after the scan; masked text and model results live in S3 under `work/`, and a content-hash cache under `cache/` reuses results for unchanged inputs. The project description is scanned and masked before model calls too.
-5. Reviewers submit decisions through the API, which enforces stage order and every other rule atomically.
+5. The owner chooses to continue at two points: after AI Insights, and after the AI Judge approves. Each of the judge's verdict and the council's phases runs as a background task: the API saves the new status and invokes the pipeline Lambda asynchronously with an `AiTask` (`src/audit/dispatch.ts`); the app polls. A failed task sets `aiError` and the owner can retry. Locally and in tests the same task runs in process (`src/audit/ai-tasks.ts`).
+6. The council is sized by `planCouncil` (`src/audit/council.ts`): fast, standard or full tier, with specialists called by what the findings and description show, up to 12 seats, and seating shuffled by a seed.
 
 ## Data model
 
@@ -53,10 +57,10 @@ One DynamoDB table (on-demand), single-table layout:
 
 | Item | Keys | Contents |
 | --- | --- | --- |
-| Project | `pk=PROJECT#<id>`, `sk=META`, `gsi1pk=PROJECT` | name, description (claims), owner, version, status, progress, file, assignments per stage, insights, findings, questions and answers, reviews, score, audit log, `rev` |
-| User | `pk=USER#<id>`, `sk=PROFILE`, `gsi1pk=USER` | name, role, title, default stages |
+| Project | `pk=PROJECT#<id>`, `sk=META`, `gsi1pk=PROJECT` | name, description (claims), owner, version, status, progress, file, insights, findings (with fix suggestions), questions and answers, judge verdict, council (plan, statements, questions, debate, stances), score, audit log, `rev` |
+| User | `pk=USER#<id>`, `sk=PROFILE`, `gsi1pk=USER` | name, role, title |
 
-Each project is one item, written with a revision check, so concurrent reviewers can't break the stage rules. A conservative 350 KiB serialized-item limit rejects oversized records before DynamoDB's 400 KiB hard limit can fail the write. Every new project must have at least one reviewer assigned in each stage.
+Each project is one item, written with a revision check, so concurrent writes can't break the flow rules. A conservative 350 KiB serialized-item limit rejects oversized records before DynamoDB's 400 KiB hard limit can fail the write.
 
 ## Analysis approach
 
@@ -82,7 +86,7 @@ Each project is one item, written with a revision check, so concurrent reviewers
 ## Repository structure
 
 - `src/handler.ts` — HTTP routing; delegates audit routes to `src/audit/api.ts`.
-- `src/audit/workflow.ts` — pure stage rules; `scoring.ts` — the score formula and bands.
+- `src/audit/workflow.ts` — pure flow rules; `council.ts` — council sizing and seating; `ai-tasks.ts` — background AI steps; `scoring.ts` — the score formula and bands.
 - `src/audit/extract.ts`, `scan.ts` — safe extraction and masking.
 - `src/audit/analyzer.ts` (heuristic + validation), `bedrock.ts` (Bedrock), `pipeline.ts` (steps), `pipeline-handler.ts` (Lambda entry).
 - `src/audit/store.ts`, `storage.ts`, `users.ts` — persistence, S3 and identity.

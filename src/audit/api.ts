@@ -1,20 +1,27 @@
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from "aws-lambda";
+import type { Dispatch } from "./ai-tasks";
 import { AuditError, invalid, notFound } from "./errors";
 import { EXTRACT_LIMITS } from "./extract";
-import { CRITERIA, STAGE_INFO, type Project, type UserProfile } from "./model";
+import { CRITERIA, type Project, type UserProfile } from "./model";
 import { isAcceptedUpload, uploadKey, type FileStorage } from "./storage";
 import { updateProject, type AuditStore } from "./store";
 import { adminUpdateUser, DEMO_USERS, resolveActor, seedDemoUsers, updateOwnProfile, type AuthMode } from "./users";
 import {
   addFinding,
+  advanceFromJudge,
+  answerCouncilQuestions,
   answerQuestions,
   assertCanView,
   canView,
+  continueToJudge,
   createProject,
-  defaultAssignments,
-  setAssignments,
+  failAi,
+  failSuggestion,
+  OWNER_ACTION,
+  pendingTask,
+  requestSuggestion,
+  retryAi,
   startVersion,
-  submitReview,
   updateFinding,
   type Ctx,
 } from "./workflow";
@@ -23,6 +30,8 @@ export interface AuditApiDeps {
   store: AuditStore;
   storage: FileStorage;
   authMode: AuthMode;
+  /** Starts a background AI step (the judge's verdict, a council phase, a fix suggestion). */
+  dispatch?: Dispatch;
   now?: () => Date;
   newId?: () => string;
   maxUploadBytes?: number;
@@ -50,11 +59,8 @@ function body(event: APIGatewayProxyEventV2): Record<string, unknown> {
 
 /** The list view: enough for the dashboard, without the heavy arrays. */
 function summary(p: Project, viewer: UserProfile) {
-  const stage = p.status === "stage1" ? "1" : p.status === "stage2" ? "2" : p.status === "stage3" ? "3" : null;
-  const awaitingMe =
-    !!stage &&
-    p.assignments[stage].includes(viewer.id) &&
-    !p.reviews.some((r) => r.version === p.version && String(r.stage) === stage && r.reviewerId === viewer.id);
+  // "Awaiting me" means the project team has a step to take (read the insights, answer, or continue).
+  const awaitingMe = p.ownerId === viewer.id && OWNER_ACTION.includes(p.status);
   return {
     id: p.id,
     name: p.name,
@@ -86,7 +92,8 @@ function report(p: Project) {
     insights: p.insights ?? null,
     findings: p.findings,
     questions: p.questions,
-    decisions: p.reviews,
+    verdict: p.verdict ?? null,
+    council: p.council ?? null,
     audit: p.audit,
     generatedAt: new Date().toISOString(),
   };
@@ -117,6 +124,23 @@ export function createAuditApi(deps: AuditApiDeps) {
     return saved;
   }
 
+  /**
+   * Starts the background AI step the project is now waiting on, then returns
+   * the freshest copy. If the step can't be started, the owner sees a retry.
+   */
+  async function launch(saved: Project): Promise<Project> {
+    const task = pendingTask(saved);
+    if (!task) return saved;
+    try {
+      if (!deps.dispatch) throw new Error("AI steps are not configured on this deployment.");
+      await deps.dispatch(task);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "The AI step could not be started.";
+      await updateProject(deps.store, saved.id, (p) => failAi(p, saved.version, reason, now()));
+    }
+    return (await deps.store.getProject(saved.id)) ?? saved;
+  }
+
   function fileInput(input: Record<string, unknown>) {
     const fileName = typeof input.fileName === "string" ? input.fileName : "";
     const fileSize = Number(input.fileSize);
@@ -134,7 +158,6 @@ export function createAuditApi(deps: AuditApiDeps) {
         authMode: deps.authMode,
         maxUploadBytes,
         criteria: CRITERIA,
-        stages: STAGE_INFO,
         // Demo identities are fictional and public by design; empty when Cognito is on.
         demoUsers: deps.authMode === "demo" ? DEMO_USERS : [],
       });
@@ -182,7 +205,7 @@ export function createAuditApi(deps: AuditApiDeps) {
         const input = body(event);
         const fileName = fileInput(input);
         const ctx: Ctx = { actor, now: now(), newId };
-        let project = createProject(ctx, { name: input.name, description: input.description }, defaultAssignments(await users(), actor.id));
+        let project = createProject(ctx, { name: input.name, description: input.description });
         const key = uploadKey(project.id, project.version, fileName);
         project = { ...project, pendingUploadKey: key };
         const saved = await deps.store.saveProject(project);
@@ -191,13 +214,14 @@ export function createAuditApi(deps: AuditApiDeps) {
       }
     }
 
-    const m = /^\/projects\/([^/]+)(?:\/([a-z]+)(?:\/([^/]+))?)?$/.exec(path);
+    const m = /^\/projects\/([^/]+)(?:\/([a-z]+)(?:\/([^/]+)(?:\/([a-z]+))?)?)?$/.exec(path);
     if (m) {
       const id = decodeURIComponent(m[1]!);
       const sub = m[2];
       const subId = m[3] ? decodeURIComponent(m[3]) : undefined;
+      const action = m[4];
 
-      if (!sub && method === "GET") return json(200, { project: view(await loadVisible(id, actor)) });
+      if (!sub && method === "GET" && !subId) return json(200, { project: view(await loadVisible(id, actor)) });
 
       if (sub === "versions" && method === "POST" && !subId) {
         const fileName = fileInput(body(event));
@@ -209,14 +233,31 @@ export function createAuditApi(deps: AuditApiDeps) {
         return json(201, { project: view(saved), upload });
       }
 
+      // The AI Judge's questions.
       if (sub === "answers" && method === "POST" && !subId) {
         const input = body(event);
-        return json(200, { project: view(await mutate(id, actor, (p, ctx) => answerQuestions(p, ctx, input.answers))) });
+        const saved = await mutate(id, actor, (p, ctx) => answerQuestions(p, ctx, input.answers));
+        return json(200, { project: view(await launch(saved)) });
       }
 
-      if (sub === "reviews" && method === "POST" && !subId) {
+      // Insights → Judge, or Judge approved → Council (or the fast-track finish).
+      if (sub === "advance" && method === "POST" && !subId) {
         const input = body(event);
-        return json(201, { project: view(await mutate(id, actor, (p, ctx) => submitReview(p, ctx, input))) });
+        const saved = await mutate(id, actor, (p, ctx) => (p.status === "insights" ? continueToJudge(p, ctx) : advanceFromJudge(p, ctx, input.convene === true)));
+        return json(200, { project: view(await launch(saved)) });
+      }
+
+      // The council's questions for the team.
+      if (sub === "council" && subId === "answers" && !action && method === "POST") {
+        const input = body(event);
+        const saved = await mutate(id, actor, (p, ctx) => answerCouncilQuestions(p, ctx, input.answers));
+        return json(200, { project: view(await launch(saved)) });
+      }
+
+      // Run a background AI step again after it failed.
+      if (sub === "retry" && method === "POST" && !subId) {
+        const saved = await mutate(id, actor, (p, ctx) => retryAi(p, ctx));
+        return json(200, { project: view(await launch(saved)) });
       }
 
       if (sub === "findings" && method === "POST" && !subId) {
@@ -224,15 +265,22 @@ export function createAuditApi(deps: AuditApiDeps) {
         return json(201, { project: view(await mutate(id, actor, (p, ctx) => addFinding(p, ctx, input))) });
       }
 
-      if (sub === "findings" && method === "PATCH" && subId) {
+      if (sub === "findings" && method === "PATCH" && subId && !action) {
         const input = body(event);
         return json(200, { project: view(await mutate(id, actor, (p, ctx) => updateFinding(p, ctx, subId, input))) });
       }
 
-      if (sub === "assignments" && method === "PUT" && !subId) {
-        const input = body(event);
-        const all = await users();
-        return json(200, { project: view(await mutate(id, actor, (p, ctx) => setAssignments(p, ctx, input, all))) });
+      // "Help me fix this": a short, AI-written fix for one finding. Shown only, never applied.
+      if (sub === "findings" && subId && action === "suggest" && method === "POST") {
+        const saved = await mutate(id, actor, (p, ctx) => requestSuggestion(p, ctx, subId));
+        try {
+          if (!deps.dispatch) throw new Error("AI steps are not configured on this deployment.");
+          await deps.dispatch({ task: "suggest_fix", projectId: id, version: saved.version, findingId: subId });
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : "The suggestion could not be started.";
+          await updateProject(deps.store, id, (p) => failSuggestion(p, subId, reason, now()));
+        }
+        return json(200, { project: view((await deps.store.getProject(id)) ?? saved) });
       }
 
       if (sub === "report" && method === "GET" && !subId) {

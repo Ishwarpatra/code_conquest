@@ -553,7 +553,7 @@ legend { font-size: 13px; font-weight: 600; margin-bottom: 8px; padding: 0; }
 .audit-log strong { color: var(--fg); font-weight: 500; }
 details.card > summary { cursor: pointer; }
 .users-table select { max-width: 160px; }
-.stage-boxes { margin: 0; }
+
 
 @media print {
   body { background: #fff; color: #000; }

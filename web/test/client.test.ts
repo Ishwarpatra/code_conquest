@@ -41,20 +41,24 @@ describe("API client", () => {
   it("encodes IDs and uses the right method and body for each action", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ project }, { status: 201 }));
     const api = client(fetch);
-    await api.review("a/b c", { stage: 1, decision: "pass" });
+    await api.advance("a/b c", { convene: true });
     await api.updateFinding("a/b", "f 1", { status: "dismissed", reason: "n/a" });
-    await api.setAssignments("p", { "1": ["u"] });
+    await api.suggestFix("p", "f/2");
+    await api.answerCouncil("p", [{ questionId: "q", answer: "a" }]);
+    await api.retry("p");
     const calls = fetch.mock.calls.map((c) => [c[1]!.method, String(c[0]), c[1]!.body]);
     expect(calls).toEqual([
-      ["POST", `${BASE}/projects/a%2Fb%20c/reviews`, JSON.stringify({ stage: 1, decision: "pass" })],
+      ["POST", `${BASE}/projects/a%2Fb%20c/advance`, JSON.stringify({ convene: true })],
       ["PATCH", `${BASE}/projects/a%2Fb/findings/f%201`, JSON.stringify({ status: "dismissed", reason: "n/a" })],
-      ["PUT", `${BASE}/projects/p/assignments`, JSON.stringify({ "1": ["u"] })],
+      ["POST", `${BASE}/projects/p/findings/f%2F2/suggest`, JSON.stringify({})],
+      ["POST", `${BASE}/projects/p/council/answers`, JSON.stringify({ answers: [{ questionId: "q", answer: "a" }] })],
+      ["POST", `${BASE}/projects/p/retry`, JSON.stringify({})],
     ]);
   });
 
   it("keeps the API's error code and its explanation", async () => {
-    const e = await caught(client(reply(409, '{"error":"stage_not_open","message":"Stage 1 is open, not Stage 2."}')).review("p", { stage: 2, decision: "accept" }));
-    expect(e).toMatchObject({ status: 409, code: "stage_not_open", message: "Stage 1 is open, not Stage 2." });
+    const e = await caught(client(reply(409, '{"error":"not_ready","message":"The judge has not approved yet."}')).advance("p"));
+    expect(e).toMatchObject({ status: 409, code: "not_ready", message: "The judge has not approved yet." });
   });
 
   it("handles bodies that aren't JSON, and API Gateway's 401", async () => {

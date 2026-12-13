@@ -1,16 +1,5 @@
 import { ApiError, isAbortError } from "./errors";
-import type {
-  FindingInput,
-  PlatformConfig,
-  Project,
-  ProjectSummary,
-  Ratings,
-  Report,
-  ReviewInput,
-  Stage,
-  UploadTicket,
-  UserProfile,
-} from "./types";
+import type { FindingInput, PlatformConfig, Project, ProjectSummary, Report, UploadTicket, UserProfile } from "./types";
 
 export interface ApiClientOptions {
   /** CDK ApiUrl output, without a trailing slash. */
@@ -81,7 +70,7 @@ export function createApiClient(options: ApiClientOptions) {
     me: async (signal?: AbortSignal) => (await request<{ user: UserProfile }>("GET", "/me", undefined, signal)).user,
     updateMe: async (input: { name: string; title?: string }) => (await request<{ user: UserProfile }>("PUT", "/me", input)).user,
     users: async (signal?: AbortSignal) => (await request<{ users: UserProfile[] }>("GET", "/users", undefined, signal)).users,
-    updateUser: async (id: string, input: { role?: string; title?: string; stages?: Stage[] }) =>
+    updateUser: async (id: string, input: { role?: string; title?: string }) =>
       (await request<{ user: UserProfile }>("PUT", `/users/${enc(id)}`, input)).user,
 
     listProjects: async (signal?: AbortSignal) => {
@@ -96,12 +85,17 @@ export function createApiClient(options: ApiClientOptions) {
       request<{ project: Project; upload: UploadTicket }>("POST", `/projects/${enc(id)}/versions`, input),
     answer: (id: string, answers: { questionId: string; answer: string }[]) =>
       projectOf(request("POST", `/projects/${enc(id)}/answers`, { answers })),
-    review: (id: string, input: ReviewInput) => projectOf(request("POST", `/projects/${enc(id)}/reviews`, input as unknown as Body)),
+    /** Insights → Judge, or Judge approved → Council. `convene` opens a council on the fast track too. */
+    advance: (id: string, input: { convene?: boolean } = {}) => projectOf(request("POST", `/projects/${enc(id)}/advance`, input)),
+    answerCouncil: (id: string, answers: { questionId: string; answer: string }[]) =>
+      projectOf(request("POST", `/projects/${enc(id)}/council/answers`, { answers })),
+    /** Runs a failed background AI step again. */
+    retry: (id: string) => projectOf(request("POST", `/projects/${enc(id)}/retry`, {})),
     addFinding: (id: string, input: FindingInput) => projectOf(request("POST", `/projects/${enc(id)}/findings`, input as unknown as Body)),
     updateFinding: (id: string, findingId: string, input: { status: "open" | "dismissed"; reason?: string }) =>
       projectOf(request("PATCH", `/projects/${enc(id)}/findings/${enc(findingId)}`, input)),
-    setAssignments: (id: string, input: Partial<Record<"1" | "2" | "3", string[]>>) =>
-      projectOf(request("PUT", `/projects/${enc(id)}/assignments`, input)),
+    /** "Help me fix this": starts a short AI-written fix; the project polls until it is done. */
+    suggestFix: (id: string, findingId: string) => projectOf(request("POST", `/projects/${enc(id)}/findings/${enc(findingId)}/suggest`, {})),
     report: async (id: string, signal?: AbortSignal) => (await request<{ report: Report }>("GET", `/projects/${enc(id)}/report`, undefined, signal)).report,
   };
 }
@@ -155,8 +149,4 @@ export function uploadFile(
     xhr.timeout = 10 * 60_000;
     xhr.send(form);
   });
-}
-
-export function emptyRatings(): Ratings {
-  return { feasibility: 5, value: 5, validity: 5, privacy: 5, ethics: 5 };
 }

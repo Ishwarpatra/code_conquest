@@ -11,6 +11,7 @@ import http from "node:http";
 import { Readable } from "node:stream";
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { BedrockRuntimeClient } from "@aws-sdk/client-bedrock-runtime";
+import { backgroundDispatch } from "../src/audit/ai-tasks";
 import { HeuristicAnalyzer, type Analyzer } from "../src/audit/analyzer";
 import { createAuditApi } from "../src/audit/api";
 import { BedrockAnalyzer } from "../src/audit/bedrock";
@@ -50,9 +51,12 @@ class MemoryItems implements ItemRepository {
 const store = new MemoryAuditStore();
 const storage = new MemoryFileStorage(`http://localhost:${PORT}/local-upload`);
 const newId = () => crypto.randomUUID();
-const audit = createAuditApi({ store, storage, authMode: "demo", maxUploadBytes: MAX_UPLOAD_BYTES });
-const handler = createHandler(new MemoryItems(), { audit });
 const pipelineDeps = { store, storage, analyzer, now: () => new Date().toISOString(), newId, maxUploadBytes: MAX_UPLOAD_BYTES };
+// Verdict, council phases and fix suggestions run shortly after the request returns, like the real background Lambda.
+// AI_DELAY_MS lets the robot judge and the council animations play with the fast heuristic analyser.
+const AI_DELAY = Number(process.env.AI_DELAY_MS ?? (process.env.ANALYZER === "bedrock" ? 0 : 4000));
+const audit = createAuditApi({ store, storage, authMode: "demo", maxUploadBytes: MAX_UPLOAD_BYTES, dispatch: backgroundDispatch(pipelineDeps, AI_DELAY) });
+const handler = createHandler(new MemoryItems(), { audit });
 
 function cors(req: http.IncomingMessage, res: http.ServerResponse) {
   const origin = req.headers.origin ?? "";

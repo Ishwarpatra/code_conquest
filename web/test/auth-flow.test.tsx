@@ -12,11 +12,6 @@ const config: PlatformConfig = {
   authMode: "cognito",
   maxUploadBytes: 10_000_000,
   criteria: [],
-  stages: {
-    "1": { title: "Stage 1", outcome: "", checklist: [] },
-    "2": { title: "Stage 2", outcome: "", checklist: [] },
-    "3": { title: "Stage 3", outcome: "", checklist: [] },
-  },
   demoUsers: [],
 };
 

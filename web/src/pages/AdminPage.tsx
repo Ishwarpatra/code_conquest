@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { messageFrom } from "../api/errors";
-import type { Role, Stage, UserProfile } from "../api/types";
+import type { Role, UserProfile } from "../api/types";
 import { Notice, Spinner } from "../components/ui";
 import { useLoad } from "../hooks/useLoad";
 import { useSession } from "../session/Session";
@@ -17,8 +17,8 @@ export function AdminPage() {
         <p className="eyebrow">Admin</p>
         <h1>People and roles</h1>
         <p className="lede">
-          Set who is a project team member, reviewer or admin, and which stages each reviewer covers by default. New
-          projects are assigned to reviewers by these stages; change a single project's reviewers on its Review board.
+          Set who is a project team member, reviewer or admin. Reviewers can read every project and add or dismiss
+          findings; the AI Judge and AI Council make the decisions.
         </p>
       </div>
       {mode === "cognito" ? (
@@ -33,7 +33,7 @@ export function AdminPage() {
           <table className="table users-table">
             <caption className="sr-only">Users</caption>
             <thead>
-              <tr><th scope="col">Person</th><th scope="col">Role</th><th scope="col">Default stages</th><th scope="col"><span className="sr-only">Save</span></th></tr>
+              <tr><th scope="col">Person</th><th scope="col">Role</th><th scope="col"><span className="sr-only">Save</span></th></tr>
             </thead>
             <tbody>
               {users.data.map((u) => <UserRow key={u.id} user={u} onSaved={users.reload} />)}
@@ -48,14 +48,13 @@ export function AdminPage() {
 function UserRow({ user, onSaved }: { user: UserProfile; onSaved: () => void }) {
   const { api, user: me } = useSession();
   const [role, setRole] = useState<Role>(user.role);
-  const [stages, setStages] = useState<Stage[]>(user.stages);
   const [state, setState] = useState<{ busy: boolean; msg: string | null; ok: boolean }>({ busy: false, msg: null, ok: false });
-  const dirty = role !== user.role || stages.join() !== user.stages.join();
+  const dirty = role !== user.role;
 
   async function save() {
     setState({ busy: true, msg: null, ok: false });
     try {
-      await api.updateUser(user.id, { role, stages: role === "team" ? [] : stages });
+      await api.updateUser(user.id, { role });
       setState({ busy: false, msg: "Saved", ok: true });
       onSaved();
     } catch (e) {
@@ -74,17 +73,6 @@ function UserRow({ user, onSaved }: { user: UserProfile; onSaved: () => void }) 
         <select id={`role-${user.id}`} className="input input-sm" value={role} disabled={user.id === me.id} onChange={(e) => setRole(e.target.value as Role)}>
           {(["team", "reviewer", "admin"] as Role[]).map((r) => <option key={r} value={r}>{ROLE[r]}</option>)}
         </select>
-      </td>
-      <td>
-        <fieldset className="stage-boxes" disabled={role === "team"}>
-          <legend className="sr-only">Default stages for {user.name}</legend>
-          {([1, 2, 3] as Stage[]).map((s) => (
-            <label key={s} className="check inline">
-              <input type="checkbox" checked={stages.includes(s)} onChange={(e) => setStages((x) => (e.target.checked ? [...x, s].sort() : x.filter((v) => v !== s)))} />
-              <span>{s}</span>
-            </label>
-          ))}
-        </fieldset>
       </td>
       <td>
         <button type="button" className="btn btn-sm" disabled={!dirty || state.busy} onClick={save}>{state.busy ? "Saving…" : "Save"}</button>

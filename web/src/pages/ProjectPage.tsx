@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { messageFrom } from "../api/errors";
 import type { Project } from "../api/types";
 import { BandPill, StatusPill } from "../components/StatusPill";
 import { Notice, Spinner } from "../components/ui";
@@ -8,19 +9,24 @@ import { useLoad } from "../hooks/useLoad";
 import { clearUploadPending, isUploadPending } from "../pendingUpload";
 import { href, TABS, type Tab } from "../router";
 import { useSession } from "../session/Session";
-import { MILESTONES, milestoneIndex } from "../status";
+import { aiWorking, MILESTONES, milestoneIndex } from "../status";
+import { CouncilTab } from "./project/CouncilTab";
 import { InsightsTab } from "./project/InsightsTab";
 import { JudgeTab } from "./project/JudgeTab";
 import { ReportTab } from "./project/ReportTab";
-import { ReviewTab } from "./project/ReviewTab";
 
-const TAB_LABEL: Record<Tab, string> = { insights: "AI Insights", judge: "AI Judge", review: "Review board", report: "Report" };
+const TAB_LABEL: Record<Tab, string> = { insights: "AI Insights", judge: "AI Judge", council: "AI Council", report: "Report" };
 export function ProjectPage({ id, tab }: { id: string; tab: Tab }) {
   const { api, user } = useSession();
   const load = useCallback((signal: AbortSignal) => api.getProject(id, signal), [api, id]);
   const pollWhileChanging = useCallback((p: Project) => {
     if (p.status !== "awaiting_upload") clearUploadPending(p.id);
-    return p.status === "analysing" || (p.status === "awaiting_upload" && (Boolean(p.file) || isUploadPending(p.id)));
+    return (
+      p.status === "analysing" ||
+      (p.status === "awaiting_upload" && (Boolean(p.file) || isUploadPending(p.id))) ||
+      (aiWorking(p.status) && !p.aiError) ||
+      p.findings.some((f) => f.suggestion?.status === "working")
+    );
   }, []);
   const state = useLoad(load, pollWhileChanging, 2000);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -51,11 +57,9 @@ export function ProjectPage({ id, tab }: { id: string; tab: Tab }) {
   }
 
   const isOwner = p.ownerId === user.id;
-  const stageKey = p.status === "stage1" ? "1" : p.status === "stage2" ? "2" : p.status === "stage3" ? "3" : null;
-  const awaitingMe =
-    !!stageKey && p.assignments[stageKey].includes(user.id) && !p.reviews.some((r) => r.version === p.version && String(r.stage) === stageKey && r.reviewerId === user.id);
-  const openQuestions = p.questions.filter((q) => q.version === p.version && !q.answer).length;
-  const versionReviews = p.reviews.filter((r) => r.version === p.version);
+  // Only counts once the judge is actually asking; before that the owner has not chosen to continue.
+  const openQuestions = p.status === "questions" ? p.questions.filter((q) => q.version === p.version && !q.answer).length : 0;
+  const openCouncilQuestions = p.council?.version === p.version ? p.council.questions.filter((q) => !q.answer).length : 0;
   const upload = (title: string) => (
     <div className="banner-upload">
       <UploadForm projectId={p.id} onUploaded={state.reload} />
@@ -110,42 +114,33 @@ export function ProjectPage({ id, tab }: { id: string; tab: Tab }) {
         </>
       ) : null}
 
-      {p.status === "fixes_needed" ? (
-        <>
-          <Notice tone="warning" title="Stage 1: fixes requested">
-            <ul className="fix-list">
-              {versionReviews.filter((r) => r.decision === "fixes").flatMap((r) =>
-                (r.fixes.length ? r.fixes : [r.comment]).map((f, i) => (
-                  <li key={`${r.id}-${i}`}>{f} <span className="dim">— {r.reviewerName}</span></li>
-                )),
-              )}
-            </ul>
-            {isOwner ? "Apply the fixes and upload a new version. It will be analysed again and Stage 1 repeats." : null}
-          </Notice>
-          {isOwner ? upload("New version") : null}
-        </>
-      ) : null}
+      {p.aiError && aiWorking(p.status) ? <AiErrorNotice project={p} isOwner={isOwner} onChange={state.set} /> : null}
 
-      {p.status === "rejected" ? (
-        <>
-          <Notice tone="error" title="Stage 2: rejected">
-            {versionReviews.filter((r) => r.decision === "reject").map((r) => (
-              <p key={r.id} className="quote">“{r.comment}” <span className="dim">— {r.reviewerName}, {r.reviewerTitle}</span></p>
-            ))}
-            {isOwner ? "You can submit a new version as a fresh review." : null}
-          </Notice>
-          {isOwner ? upload("Fresh review") : null}
-        </>
-      ) : null}
-
-      {isOwner && openQuestions > 0 && tab !== "judge" ? (
-        <Notice tone="info" title={`The AI Judge has ${openQuestions} question${openQuestions === 1 ? "" : "s"} for you`} action={<a className="btn btn-sm" href={href.project(p.id, "judge")}>Answer now</a>}>
-          Stage 1 opens once every question is answered.
+      {p.status === "rejected" && tab !== "judge" ? (
+        <Notice tone="error" title="The AI Judge rejected this version" action={<a className="btn btn-sm" href={href.project(p.id, "judge")}>See why</a>}>
+          {p.verdict?.summary ?? ""}
+          {isOwner ? " Fix the reasons and upload a new version." : ""}
         </Notice>
       ) : null}
-      {awaitingMe && tab !== "review" ? (
-        <Notice tone="info" title={`Stage ${stageKey} is waiting for your decision`} action={<a className="btn btn-sm" href={href.project(p.id, "review")}>Review now</a>}>
-          Every assigned reviewer must decide before the project moves on.
+
+      {isOwner && p.status === "insights" && tab !== "insights" ? (
+        <Notice tone="info" title="AI Insights are ready" action={<a className="btn btn-sm" href={href.project(p.id, "insights")}>Review now</a>}>
+          Look over the findings, then choose whether to continue to the AI Judge.
+        </Notice>
+      ) : null}
+      {isOwner && openQuestions > 0 && tab !== "judge" ? (
+        <Notice tone="info" title={`The AI Judge has ${openQuestions} question${openQuestions === 1 ? "" : "s"} for you`} action={<a className="btn btn-sm" href={href.project(p.id, "judge")}>Answer now</a>}>
+          The judge decides once every question is answered.
+        </Notice>
+      ) : null}
+      {isOwner && p.status === "judge_approved" && tab !== "judge" ? (
+        <Notice tone="success" title="Approved by the AI Judge" action={<a className="btn btn-sm" href={href.project(p.id, "judge")}>Choose what's next</a>}>
+          {p.council?.plan.tier === "fast" ? "A council isn't needed for this project. You can finish now." : "Send it to the AI Council when you're ready."}
+        </Notice>
+      ) : null}
+      {isOwner && openCouncilQuestions > 0 && tab !== "council" ? (
+        <Notice tone="info" title={`The AI Council has ${openCouncilQuestions} question${openCouncilQuestions === 1 ? "" : "s"} for you`} action={<a className="btn btn-sm" href={href.project(p.id, "council")}>Answer now</a>}>
+          The debate starts once every question is answered.
         </Notice>
       ) : null}
 
@@ -154,15 +149,15 @@ export function ProjectPage({ id, tab }: { id: string; tab: Tab }) {
           <a key={t} href={href.project(p.id, t)} aria-current={t === tab ? "page" : undefined}>
             {TAB_LABEL[t]}
             {t === "judge" && openQuestions ? <span className="dot-badge" aria-label={`${openQuestions} open`}>{openQuestions}</span> : null}
-            {t === "review" && awaitingMe ? <span className="dot-badge" aria-label="your turn">!</span> : null}
+            {t === "council" && openCouncilQuestions ? <span className="dot-badge" aria-label={`${openCouncilQuestions} open`}>{openCouncilQuestions}</span> : null}
           </a>
         ))}
       </nav>
 
       <div className="tab-body">
-        {tab === "insights" ? <InsightsTab project={p} onChange={state.set} /> : null}
-        {tab === "judge" ? <JudgeTab project={p} onChange={state.set} /> : null}
-        {tab === "review" ? <ReviewTab project={p} onChange={state.set} /> : null}
+        {tab === "insights" ? <InsightsTab project={p} onChange={state.set} reload={state.reload} /> : null}
+        {tab === "judge" ? <JudgeTab project={p} onChange={state.set} reload={state.reload} /> : null}
+        {tab === "council" ? <CouncilTab project={p} onChange={state.set} /> : null}
         {tab === "report" ? <ReportTab project={p} /> : null}
       </div>
     </div>
@@ -172,11 +167,10 @@ export function ProjectPage({ id, tab }: { id: string; tab: Tab }) {
 function StageTracker({ project }: { project: Project }) {
   const at = milestoneIndex(project.status);
   const failed = project.status === "rejected" || project.status === "attention";
-  const paused = project.status === "fixes_needed";
   return (
     <ol className="tracker" aria-label="Progress">
       {MILESTONES.map((m, i) => {
-        const state = i < at || project.status === "scored" ? "done" : i === at ? (failed ? "failed" : paused ? "paused" : "current") : "todo";
+        const state = i < at || project.status === "scored" ? "done" : i === at ? (failed ? "failed" : "current") : "todo";
         return (
           <li key={m.id} className={`tracker-step ${state}`} aria-current={i === at ? "step" : undefined}>
             <span className="tracker-mark" aria-hidden="true" />
@@ -186,5 +180,33 @@ function StageTracker({ project }: { project: Project }) {
         );
       })}
     </ol>
+  );
+}
+
+/** A background AI step failed. The owner can run it again; nothing is lost. */
+function AiErrorNotice({ project: p, isOwner, onChange }: { project: Project; isOwner: boolean; onChange: (p: Project) => void }) {
+  const { api } = useSession();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function retry() {
+    setBusy(true);
+    setError(null);
+    try {
+      onChange(await api.retry(p.id));
+    } catch (e) {
+      setError(messageFrom(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Notice
+      tone="error"
+      title="An AI step didn't finish"
+      action={isOwner ? <button type="button" className="btn btn-sm" onClick={retry} disabled={busy}>{busy ? "Trying…" : "Try again"}</button> : undefined}
+    >
+      {p.aiError}
+      {error ? <span className="field-error"> {error}</span> : null}
+    </Notice>
   );
 }

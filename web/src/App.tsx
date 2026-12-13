@@ -252,7 +252,7 @@ function Frame({ children }: { children: React.ReactNode }) {
 function Footer() {
   return (
     <footer className="foot">
-      <span>codeconquest · AI assists, humans decide. Findings can be wrong; reviewers make every decision.</span>
+      <span>codeconquest · The AI Judge and AI Council can be wrong. Every verdict is kept in the audit log, and reviewers can add or dismiss findings.</span>
     </footer>
   );
 }

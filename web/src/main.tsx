@@ -1,5 +1,6 @@
 import "@fontsource-variable/inter-tight";
 import "./styles.css";
+import "./ai.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createApiClient } from "./api/client";
