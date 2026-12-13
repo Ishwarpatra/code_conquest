@@ -17,6 +17,8 @@ export interface AnalysisResult {
   findings: DraftFinding[];
   /** Findings dropped because the output failed validation. */
   dropped: number;
+  /** Optional model-input coverage; heuristic analysis covers every supplied file. */
+  coverage?: { analysedFiles: string[]; truncatedFiles: string[]; skippedFiles: string[] };
 }
 
 export interface JudgeResult {

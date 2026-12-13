@@ -6,7 +6,8 @@ const authContext = app.node.tryGetContext("enableCognitoAuth");
 const billingContext = app.node.tryGetContext("billingMode");
 const corsContext = app.node.tryGetContext("corsOrigins");
 
-const enableCognitoAuth = authContext === true || authContext === "true";
+// Deployed stacks default to authenticated access; demo impersonation requires an explicit opt-out.
+const enableCognitoAuth = authContext !== false && authContext !== "false";
 const billingMode = billingContext === "on-demand" ? "on-demand" : "provisioned";
 const corsOrigins = typeof corsContext === "string"
   ? corsContext.split(",").map((origin: string) => origin.trim()).filter(Boolean)

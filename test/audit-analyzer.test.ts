@@ -119,4 +119,12 @@ describe("Bedrock analyser", () => {
     expect(batchFiles(big).batches).toHaveLength(5);
     expect(batchFiles(big.slice(0, 1)).batches).toHaveLength(1);
   });
+
+  it("reports long-file truncation and files beyond the six-batch limit", () => {
+    const big = Array.from({ length: 7 }, (_, i) => ({ path: `f${i}.py`, kind: "code" as const, text: "x".repeat(60_001) }));
+    const coverage = batchFiles(big);
+    expect(coverage.batches).toHaveLength(6);
+    expect(coverage.truncatedFiles).toHaveLength(6);
+    expect(coverage.skippedFiles).toEqual(["f6.py"]);
+  });
 });

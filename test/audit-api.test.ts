@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { HeuristicAnalyzer } from "../src/audit/analyzer";
 import { createAuditApi } from "../src/audit/api";
+import { STAGE_INFO } from "../src/audit/model";
 import { runPipeline } from "../src/audit/pipeline";
 import { MemoryFileStorage } from "../src/audit/storage";
 import { MemoryAuditStore } from "../src/audit/store";
@@ -74,11 +75,12 @@ describe("audit API: the demo script end to end", () => {
     expect(p.status).toBe("stage1");
 
     // 5. All three stages.
-    for (const who of ["demo-domain", "demo-privacy"]) await call(who, "POST", `/projects/${id}/reviews`, { stage: 1, decision: "pass" });
-    for (const who of ["demo-legal", "demo-ethics"]) await call(who, "POST", `/projects/${id}/reviews`, { stage: 2, decision: "accept" });
+    const checklist = (stage: 1 | 2 | 3) => Object.fromEntries(STAGE_INFO[stage].checklist.map((item) => [item.id, true]));
+    for (const who of ["demo-domain", "demo-privacy"]) await call(who, "POST", `/projects/${id}/reviews`, { stage: 1, decision: "pass", checklist: checklist(1) });
+    for (const who of ["demo-legal", "demo-ethics"]) await call(who, "POST", `/projects/${id}/reviews`, { stage: 2, decision: "accept", checklist: checklist(2) });
     const r = { feasibility: 8, value: 7, validity: 6, privacy: 9, ethics: 8 };
-    await call("demo-caio", "POST", `/projects/${id}/reviews`, { stage: 3, decision: "score", ratings: r });
-    const last = await call("demo-advisor", "POST", `/projects/${id}/reviews`, { stage: 3, decision: "score", ratings: r, comment: "Good to launch." });
+    await call("demo-caio", "POST", `/projects/${id}/reviews`, { stage: 3, decision: "score", ratings: r, checklist: checklist(3) });
+    const last = await call("demo-advisor", "POST", `/projects/${id}/reviews`, { stage: 3, decision: "score", ratings: r, checklist: checklist(3), comment: "Good to launch." });
     expect(last.body.project).toMatchObject({ status: "scored", score: { total: 75, band: "approved" } });
 
     // 6. The report collects everything.

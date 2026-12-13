@@ -2,6 +2,7 @@ import { useId, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { uploadFile } from "../api/client";
 import { ApiError, messageFrom } from "../api/errors";
 import { href, navigate } from "../router";
+import { markUploadPending } from "../pendingUpload";
 import { useSession } from "../session/Session";
 import { ACCEPTED_UPLOADS, checkDescription, checkProjectName, checkUpload } from "../validation";
 import { Notice } from "./ui";
@@ -45,7 +46,10 @@ export function UploadForm({ projectId, onUploaded }: { projectId?: string; onUp
       await uploadFile(created.upload, file!, setProgress);
       setPhase("idle");
       if (onUploaded) onUploaded();
-      else navigate(href.project(created.project.id));
+      else {
+        markUploadPending(created.project.id);
+        navigate(href.project(created.project.id));
+      }
     } catch (err) {
       setPhase("idle");
       setError(err instanceof ApiError && err.code === "upload_failed" ? "The upload was refused by storage. Check the file and try again." : messageFrom(err));

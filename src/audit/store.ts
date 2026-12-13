@@ -1,7 +1,23 @@
 import { ConditionalCheckFailedException } from "@aws-sdk/client-dynamodb";
 import { GetCommand, PutCommand, QueryCommand, type DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
-import { StaleWriteError } from "./errors";
+import { AuditError, StaleWriteError } from "./errors";
 import type { Project, UserProfile } from "./model";
+
+// Leave headroom below DynamoDB's 400 KiB limit for its native attribute encoding.
+export const MAX_PROJECT_ITEM_BYTES = 350 * 1024;
+
+function assertProjectFits(project: Project): void {
+  const item = {
+    ...project,
+    pk: `PROJECT#${project.id}`,
+    sk: "META",
+    gsi1pk: "PROJECT",
+    gsi1sk: project.updatedAt,
+  };
+  if (Buffer.byteLength(JSON.stringify(item), "utf8") > MAX_PROJECT_ITEM_BYTES) {
+    throw new AuditError(409, "project_too_large", "This project record has reached its safe storage limit. No change was saved; retain the report and continue in a new project.");
+  }
+}
 
 export interface AuditStore {
   getProject(id: string): Promise<Project | undefined>;
@@ -46,6 +62,7 @@ export class MemoryAuditStore implements AuditStore {
     const stored = this.projects.get(project.id);
     if ((stored?.rev ?? 0) !== project.rev || (!stored && project.rev !== 0)) throw new StaleWriteError();
     const next = { ...structuredClone(project), rev: project.rev + 1 };
+    assertProjectFits(next);
     this.projects.set(project.id, next);
     return structuredClone(next);
   }
@@ -88,6 +105,7 @@ export class DynamoAuditStore implements AuditStore {
 
   async saveProject(project: Project) {
     const next: Project = { ...project, rev: project.rev + 1 };
+    assertProjectFits(next);
     try {
       await this.client.send(
         new PutCommand({
