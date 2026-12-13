@@ -28,7 +28,7 @@ const CASES: Case[] = [
     file: "demand-forecast.ipynb",
     claim: "Forecast error of 6% on held-out weeks",
     evidence: "Held-out split found in cell 14",
-    reason: "The claims match the code and the evaluation is sound. A mentor reads it next.",
+    reason: "The claims match the code and the evaluation is sound.",
     steps: [
       { mood: "typing", thought: "…", ms: 1700 },
       { mood: "searching", thought: "Searching the code…", ms: 2300 },
@@ -38,14 +38,14 @@ const CASES: Case[] = [
       { mood: "thinking", thought: "Weighing it up…", ms: 1700 },
       { mood: "asking", say: QUESTIONS[2]!, q: 2, ms: 2500 },
       { mood: "asking", say: QUESTIONS[3]!, q: 3, ms: 2500 },
-      { mood: "approve", say: "No conflicts. Over to the mentors.", verdict: "approve", ms: 4200 },
+      { mood: "approve", say: "Approved. On to the council.", verdict: "approve", ms: 4200 },
     ],
   },
   {
     file: "credit-scoring-v1.ipynb",
     claim: "94% accuracy",
     evidence: "Measured on the training data only",
-    reason: "Accuracy is measured on the training data only. A fix is suggested, and a mentor makes the call.",
+    reason: "Accuracy is measured on the training data only. Fix that and upload again.",
     steps: [
       { mood: "typing", thought: "…", ms: 1700 },
       { mood: "searching", thought: "Searching the code…", ms: 2300 },
@@ -55,7 +55,7 @@ const CASES: Case[] = [
       { mood: "thinking", thought: "Thinking…", ms: 1700 },
       { mood: "asking", say: QUESTIONS[2]!, q: 2, ms: 2500 },
       { mood: "asking", say: QUESTIONS[3]!, q: 3, ms: 2500 },
-      { mood: "reject", say: "Conflict found. See the fixes.", verdict: "reject", ms: 4200 },
+      { mood: "reject", say: "Rejected. See the reasons.", verdict: "reject", ms: 4200 },
     ],
   },
 ];
@@ -64,7 +64,7 @@ const FLAT = CASES.flatMap((c, ci) => c.steps.map((s, si) => ({ ...s, ci, si }))
 const DURATIONS = FLAT.map((s) => s.ms);
 const REST = CASES[0]!.steps.length - 1;
 
-/** The robot judge on a loop: types, searches, thinks, raises an eyebrow, and flags or clears two sample cases. */
+/** The robot judge on a loop: types, searches, thinks, raises an eyebrow, and gives a verdict on two sample cases. */
 export function JudgeShowcase() {
   const [ref, inView] = useInView<HTMLDivElement>("-10% 0px");
   const [i] = useScript(DURATIONS, inView, REST);
@@ -74,7 +74,7 @@ export function JudgeShowcase() {
 
   return (
     <div className="lp-judge" ref={ref}>
-      <JudgeScene mood={step.mood} {...(step.say ? { say: step.say } : {})} {...(step.thought ? { thought: step.thought } : {})} caption="Example, made-up data, played on a loop" />
+      <JudgeScene mood={step.mood} {...(step.say ? { say: step.say } : {})} {...(step.thought ? { thought: step.thought } : {})} caption="A sample case, played on a loop" />
       <aside className={`case${step.verdict ? ` case-${step.verdict}` : ""}`} key={step.ci} aria-label="Sample case file">
         <div className="case-head">
           <span className="case-tag">Case file</span>
@@ -98,7 +98,7 @@ export function JudgeShowcase() {
         <div className="case-verdict" aria-live="off">
           {step.verdict ? (
             <>
-              <span className="case-stamp">{step.verdict === "approve" ? "NO CONFLICT" : "CONFLICT FOUND"}</span>
+              <span className="case-stamp">{step.verdict === "approve" ? "APPROVED" : "REJECTED"}</span>
               <p>{c.reason}</p>
             </>
           ) : (
