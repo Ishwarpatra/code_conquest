@@ -48,7 +48,7 @@ export function Header() {
           </div>
         </>
       ) : (
-        <span className="pill">{brand.tagline}</span>
+        <span className="pill pill-tagline">{brand.tagline}</span>
       )}
     </header>
   );

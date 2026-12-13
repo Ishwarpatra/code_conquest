@@ -93,6 +93,10 @@ main:focus { outline: none; }
 @media (max-width: 400px) {
   .pill-amber { display: none; }
 }
+/* The tagline is repeated in the page itself, so drop the header copy before it can overflow a phone. */
+@media (max-width: 520px) {
+  .pill-tagline { display: none; }
+}
 
 /* ---------- buttons ---------- */
 .btn {
@@ -146,7 +150,8 @@ h1 { font-size: clamp(2.5rem, 6vw, 4.2rem); letter-spacing: -0.045em; line-heigh
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
 }
-.workspace { display: grid; gap: 18px; }
+/* minmax(0, 1fr): without it a wide table sets the track's minimum and every card spills off a phone screen. */
+.workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 .intro { padding: 12px 0 10px; }
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: 20px; align-items: start; }
 .col-main { display: grid; gap: 18px; min-width: 0; }
@@ -572,3 +577,10 @@ details.card > summary { cursor: pointer; }
 .prewrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 .hash { display: block; font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; word-break: break-all; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: rgba(255, 255, 255, 0.04); }
 .evidence .report-title { overflow-wrap: anywhere; }
+
+/* Narrow screens: keep the score table inside its card. The "8/10" text carries the same information as the bar. */
+.score-card { overflow-x: auto; }
+@media (max-width: 560px) {
+  .breakdown .meter { display: none; }
+  .breakdown th, .breakdown td { padding-left: 6px; padding-right: 6px; }
+}

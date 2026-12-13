@@ -127,10 +127,13 @@ export function EvidencePage({ api, token }: { api: AuditApi; token: string }) {
         <h2 id="ev-ai-h" className="card-title">What the AI found (reviewable, not a verdict)</h2>
         {e.ai.summary ? <p>{e.ai.summary}</p> : null}
         {e.ai.strengths.length ? (
-          <ul>{e.ai.strengths.map((s, i) => <li key={i}>{s}</li>)}</ul>
+          <>
+            <p className="hint">Strengths it noted:</p>
+            <ul>{e.ai.strengths.map((s, i) => <li key={i}>{s}</li>)}</ul>
+          </>
         ) : null}
         <p className="dim small">
-          {e.ai.analyser}. The AI Judge asked the student {e.ai.questionsTotal} question{e.ai.questionsTotal === 1 ? "" : "s"}
+          Analysed by {e.ai.analyser}. The AI Judge asked the student {e.ai.questionsTotal} question{e.ai.questionsTotal === 1 ? "" : "s"}
           {e.ai.questionsTotal ? ` (${e.ai.questionsAnswered} answered)` : ""} and spotted {e.ai.conflictsFound} conflict{e.ai.conflictsFound === 1 ? "" : "s"} between claims and code.
         </p>
         {findings.length === 0 ? (
