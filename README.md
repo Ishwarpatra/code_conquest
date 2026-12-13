@@ -121,3 +121,5 @@ Sign out and in again so the token carries the group. As admin, set other people
 - `samples/` — good, fixable (v1 and v2) and unsafe sample notebooks.
 - `test/` — backend tests.
 - `web/` — React + TypeScript + Vite frontend.
+
+# code_conquest
