@@ -1,12 +1,13 @@
 import { useSyncExternalStore } from "react";
 
-export type Tab = "insights" | "judge" | "review" | "report";
-export const TABS: Tab[] = ["insights", "judge", "review", "report"];
+export type Tab = "insights" | "judge" | "council" | "report";
+export const TABS: Tab[] = ["insights", "judge", "council", "report"];
 
 export type Route =
   | { name: "dashboard" }
   | { name: "admin" }
   | { name: "evidence"; token: string }
+  | { name: "signin" }
   | { name: "project"; id: string; tab: Tab };
 
 export function parseRoute(hash: string): Route {
@@ -31,6 +32,7 @@ export function parseRoute(hash: string): Route {
     return { name: "project", id, tab };
   }
   if (hash === "#/admin") return { name: "admin" };
+  if (hash === "#/signin") return { name: "signin" };
   return { name: "dashboard" };
 }
 
@@ -38,6 +40,7 @@ export const href = {
   dashboard: () => "#/",
   admin: () => "#/admin",
   evidence: (token: string) => `#/evidence/${encodeURIComponent(token)}`,
+  signin: () => "#/signin",
   project: (id: string, tab: Tab = "insights") => `#/projects/${encodeURIComponent(id)}/${tab}`,
 };
 
