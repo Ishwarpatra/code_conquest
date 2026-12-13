@@ -1,16 +1,18 @@
 /** Mirrors the backend's src/audit/model.ts (see docs/frontend-contract.md). */
 
 export type Role = "team" | "reviewer" | "admin";
-export type Stage = 1 | 2 | 3;
 export type ProjectStatus =
   | "awaiting_upload"
   | "analysing"
+  | "insights"
   | "questions"
-  | "stage1"
-  | "fixes_needed"
-  | "stage2"
+  | "judging"
   | "rejected"
-  | "stage3"
+  | "judge_approved"
+  | "council_discuss"
+  | "council_questions"
+  | "council_debate"
+  | "awaiting_human"
   | "scored"
   | "attention";
 export type Severity = "high" | "medium" | "low";
@@ -18,14 +20,21 @@ export type FindingCategory = "feasibility" | "value" | "validity" | "privacy" |
 export type CriterionId = "feasibility" | "value" | "validity" | "privacy" | "ethics";
 export type Ratings = Record<CriterionId, number>;
 export type Band = "approved" | "conditional" | "not_approved";
-export type Decision = "pass" | "fixes" | "accept" | "reject" | "score";
 
 export interface UserProfile {
   id: string;
   name: string;
   role: Role;
   title: string;
-  stages: Stage[];
+}
+
+export interface FixSuggestion {
+  status: "working" | "done" | "failed";
+  explanation?: string;
+  before?: string;
+  after?: string;
+  message?: string;
+  at: string;
 }
 
 export interface Finding {
@@ -41,12 +50,13 @@ export interface Finding {
   addedBy?: string;
   dismissedBy?: string;
   dismissReason?: string;
+  suggestion?: FixSuggestion;
 }
 
 export interface JudgeQuestion {
   id: string;
   version: number;
-  category: "feasibility" | "value" | "validity" | "conflict";
+  category: "feasibility" | "value" | "validity" | "alternatives" | "conflict";
   question: string;
   answer?: string;
   answeredAt?: string;
@@ -65,21 +75,6 @@ export interface Insights {
   droppedFindings: number;
 }
 
-export interface Review {
-  id: string;
-  version: number;
-  stage: Stage;
-  reviewerId: string;
-  reviewerName: string;
-  reviewerTitle: string;
-  decision: Decision;
-  comment: string;
-  fixes: string[];
-  checklist: Record<string, boolean>;
-  ratings?: Ratings;
-  createdAt: string;
-}
-
 export interface ScoreResult {
   version: number;
   total: number;
@@ -87,6 +82,87 @@ export interface ScoreResult {
   breakdown: { criterion: CriterionId; label: string; weight: number; rating: number; points: number }[];
   reviewers: number;
   scoredAt: string;
+}
+
+export interface JudgeVerdict {
+  version: number;
+  decision: "approve" | "reject";
+  summary: string;
+  reasons: string[];
+  ratings: Ratings;
+  analyser: string;
+  decidedAt: string;
+}
+
+export type MemberId =
+  | "caio"
+  | "legal"
+  | "privacy"
+  | "ethics"
+  | "domain"
+  | "advisor"
+  | "qa"
+  | "security"
+  | "validator"
+  | "data_quality"
+  | "finance"
+  | "oss_ip"
+  | "mlops"
+  | "sector";
+export type CouncilTier = "fast" | "standard" | "full";
+export type Vote = "approve" | "conditional" | "against";
+
+export interface CouncilSeat {
+  id: MemberId;
+  why: string;
+}
+
+export interface CouncilPlan {
+  tier: CouncilTier;
+  reason: string;
+  seats: CouncilSeat[];
+  dropped: MemberId[];
+}
+
+export interface CouncilStatement {
+  member: MemberId;
+  text: string;
+  concerns: string[];
+}
+
+export interface CouncilQuestion {
+  id: string;
+  member: MemberId;
+  question: string;
+  answer?: string;
+  answeredAt?: string;
+}
+
+export interface DebateTurn {
+  member: MemberId;
+  to?: MemberId;
+  text: string;
+}
+
+export interface CouncilStance {
+  member: MemberId;
+  vote: Vote;
+  reasoning: string;
+  ratings: Ratings;
+}
+
+export interface Council {
+  version: number;
+  plan: CouncilPlan;
+  phase: 0 | 1 | 2 | 3;
+  statements: CouncilStatement[];
+  questions: CouncilQuestion[];
+  debate: DebateTurn[];
+  stances: CouncilStance[];
+  conditions: string[];
+  summary: string;
+  analyser?: string;
+  completedAt?: string;
 }
 
 export interface AuditEvent {
@@ -108,14 +184,18 @@ export interface Project {
   progress: number;
   progressLabel: string;
   file?: { key: string; name: string; size: number; sha256?: string };
-  assignments: Record<"1" | "2" | "3", string[]>;
   insights?: Insights;
   findings: Finding[];
   questions: JudgeQuestion[];
-  reviews: Review[];
+  verdict?: JudgeVerdict;
+  council?: Council;
   score?: ScoreResult;
   /** Present while the student's public evidence page is switched on. `token` is the secret in the link. */
   share?: { token: string; version: number; sharedAt: string };
+  aiError?: string;
+  /** Whether a human reviewer must accept the AI result. Missing means yes. */
+  humanReview?: boolean;
+  humanDecision?: HumanDecision;
   failure?: string;
   audit: AuditEvent[];
   createdAt: string;
@@ -145,17 +225,10 @@ export interface Criterion {
   weight: number;
 }
 
-export interface StageInfo {
-  title: string;
-  outcome: string;
-  checklist: { id: string; label: string }[];
-}
-
 export interface PlatformConfig {
   authMode: "demo" | "cognito";
   maxUploadBytes: number;
   criteria: Criterion[];
-  stages: Record<"1" | "2" | "3", StageInfo>;
   demoUsers: UserProfile[];
 }
 
@@ -173,9 +246,21 @@ export interface Report {
   insights: Insights | null;
   findings: Finding[];
   questions: JudgeQuestion[];
-  decisions: Review[];
+  verdict: JudgeVerdict | null;
+  council: Council | null;
   audit: AuditEvent[];
   generatedAt: string;
+}
+
+/** A human reviewer's decision on the AI result, when the team asked for one. */
+export interface HumanDecision {
+  decision: "accepted" | "rejected";
+  reviewerId: string;
+  reviewerName: string;
+  reviewerTitle: string;
+  comment: string;
+  version: number;
+  at: string;
 }
 
 /** What anyone with the link sees. Mirrors src/audit/evidence.ts; contains no source code, comments or answers. */
@@ -196,7 +281,7 @@ export interface PublicEvidence {
     scoredAt: string;
     breakdown: { label: string; weight: number; rating: number; points: number }[];
   };
-  signoffs: { stage: Stage; stageTitle: string; reviewerName: string; reviewerTitle: string; decision: string; at: string }[];
+  signoffs: { stage: number; stageTitle: string; reviewerName: string; reviewerTitle: string; decision: string; at: string }[];
   ai: {
     analyser: string;
     summary: string;
@@ -208,15 +293,6 @@ export interface PublicEvidence {
   };
   sharedAt: string;
   notice: string;
-}
-
-export interface ReviewInput {
-  stage: Stage;
-  decision: Decision;
-  comment?: string;
-  fixes?: string[];
-  checklist?: Record<string, boolean>;
-  ratings?: Ratings;
 }
 
 export interface FindingInput {
