@@ -1,7 +1,9 @@
 import type { PlatformConfig, UserProfile } from "../api/types";
 import { brand } from "../brand";
 import { ROLE } from "../status";
+import { JudgeScene } from "../components/JudgeRobot";
 import { HeroProof, ScrollProgress } from "../landing/Motion";
+import "../landing/robots.css";
 import { LandingSections } from "../landing/Sections";
 import { AuthScreen } from "./AuthScreen";
 import { Notice } from "./ui";
@@ -31,7 +33,12 @@ export function Landing({
     <div className="landing" id="top">
       <section className="landing-copy" aria-labelledby="landing-title">
         <p className="eyebrow">{brand.tagline}</p>
-        <h1 id="landing-title">Real work, in a form others can trust.</h1>
+        <div className="hero-head">
+          <h1 id="landing-title">Real work, in a form others can trust.</h1>
+          <div className="hero-judge" aria-hidden="true">
+            <JudgeScene mood="idle" working />
+          </div>
+        </div>
         <p className="lede">
           Students can do real work but struggle to show it. {brand.appName} reads the actual project files, questions
           you where your claims and code disagree, and gives fixes first. Mentors then sign it off in three stages, and

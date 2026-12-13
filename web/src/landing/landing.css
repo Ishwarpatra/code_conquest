@@ -105,3 +105,8 @@
   .lp-steps { grid-template-columns: minmax(0, 1fr); }
   .mock { padding: 18px; }
 }
+.lp-split-judge { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); }
+@media (max-width: 860px) { .lp-split-judge { grid-template-columns: minmax(0, 1fr); } }
+.step-card { position: relative; }
+.step-card .step-n { position: absolute; top: 14px; right: 14px; }
+@media (prefers-reduced-motion: reduce) { .step-art *, .judge-scene * { animation: none !important; } }

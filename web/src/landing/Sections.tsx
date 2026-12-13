@@ -2,6 +2,9 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { brand } from "../brand";
 import { Logo } from "../components/ui";
 import { DemoTour, usePresence } from "./Motion";
+import { JudgeShowcase } from "./JudgeShowcase";
+import { StepArt } from "./StepArt";
+import "./robots.css";
 import "./landing.css";
 
 const HAS_IO = typeof window !== "undefined" && "IntersectionObserver" in window;
@@ -95,21 +98,6 @@ function EvidenceMock() {
   );
 }
 
-function ClaimMock() {
-  return (
-    <div className="mock" role="img" aria-label="Example of the AI Judge comparing a claim with the code">
-      <div className="mock-top">
-        <span className="mock-eyebrow">AI Judge</span>
-        <span className="pill pill-sm pill-amber">Conflict found</span>
-      </div>
-      <p className="mock-claim"><span>You said</span> "Reaches 94% accuracy."</p>
-      <p className="mock-claim mock-code"><span>The code shows</span> <code>accuracy_score(y_train, model.predict(X_train))</code></p>
-      <p className="mock-q"><span>Question for you</span> Was the 94% measured on data the model had not seen?</p>
-      <p className="mock-note">The judge asks. You answer. A mentor reads both.</p>
-    </div>
-  );
-}
-
 export function LandingSections() {
   usePresence();
   return (
@@ -137,6 +125,7 @@ export function LandingSections() {
             {STEPS.map(([title, text], i) => (
               <li key={title}>
                 <Reveal delay={i * 90} className="step-card">
+                  <StepArt step={i as 0 | 1 | 2 | 3 | 4} />
                   <span className="step-n" aria-hidden="true">{i + 1}</span>
                   <h3>{title}</h3>
                   <p>{text}</p>
@@ -159,7 +148,7 @@ export function LandingSections() {
       </section>
 
       <section className="lp-sec" id="judge" aria-labelledby="lp-judge">
-        <div className="lp-wrap lp-split">
+        <div className="lp-wrap lp-split lp-split-judge">
           <Reveal className="lp-copy">
             <p className="eyebrow">AI Judge</p>
             <h2 id="lp-judge" className="lp-h2">An AI that questions, not one that decides.</h2>
@@ -170,7 +159,7 @@ export function LandingSections() {
               <li>Every finding can be overridden by a mentor. Nothing is a final verdict.</li>
             </ul>
           </Reveal>
-          <Reveal delay={120}><ClaimMock /></Reveal>
+          <Reveal delay={120} className="lp-judge-wrap"><JudgeShowcase /></Reveal>
         </div>
       </section>
 
