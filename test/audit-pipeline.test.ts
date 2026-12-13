@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Analyzer } from "../src/audit/analyzer";
+import { HeuristicAnalyzer, type Analyzer } from "../src/audit/analyzer";
 import { createProject } from "../src/audit/workflow";
 import { runPipeline } from "../src/audit/pipeline";
 import { MemoryFileStorage, uploadKey } from "../src/audit/storage";
@@ -18,39 +18,35 @@ describe("analysis pipeline privacy boundary", () => {
       name: "Team Member",
       role: "team" as const,
       title: "",
-      stages: [],
       createdAt: NOW,
       updatedAt: NOW,
     };
     let id = 0;
     const newId = () => `id-${++id}`;
-    const project = createProject(
-      { actor: team, now: NOW, newId },
-      { name: "Privacy test", description: `No token should reach the model: ${secret}` },
-      { "1": ["r1"], "2": ["r2"], "3": ["r3"] },
-    );
+    const project = createProject({ actor: team, now: NOW, newId }, { name: "Privacy test", description: `No token should reach the model: ${secret}` });
     const key = uploadKey(project.id, 1, "main.py");
     await store.saveProject({ ...project, pendingUploadKey: key });
     storage.objects.set(key, new TextEncoder().encode("print('safe')"));
 
-    const analyzer: Analyzer = {
-      name: "privacy-test",
-      async analyse({ description }) {
+    class PrivacyTestAnalyzer extends HeuristicAnalyzer implements Analyzer {
+      override readonly name = "privacy-test";
+      override async analyse({ description }: { description: string }) {
         observedDescriptions.push(description);
         return { summary: "Test summary", strengths: [], findings: [], dropped: 0 };
-      },
-      async judge({ description }) {
+      }
+      override async judge({ description }: { description: string }) {
         observedDescriptions.push(description);
         return {
           logic: "Test logic",
           conflicts: [],
           questions: [
-            { category: "validity", question: "Was it tested?" },
-            { category: "value", question: "Who benefits?" },
+            { category: "validity" as const, question: "Was it tested?" },
+            { category: "value" as const, question: "Who benefits?" },
           ],
         };
-      },
-    };
+      }
+    }
+    const analyzer = new PrivacyTestAnalyzer();
 
     await runPipeline({ store, storage, analyzer, now: () => NOW, newId }, key, 13);
 
