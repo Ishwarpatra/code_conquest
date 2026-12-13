@@ -5,10 +5,12 @@ import type {
   APIGatewayProxyEventV2,
   APIGatewayProxyStructuredResultV2,
 } from "aws-lambda";
+import { LambdaClient } from "@aws-sdk/client-lambda";
 import { S3Client } from "@aws-sdk/client-s3";
 import type { ItemRecord } from "./model";
 import { DynamoItemRepository, type ItemRepository } from "./repository";
 import { AUDIT_PATH, createAuditApi, type AuditApi } from "./audit/api";
+import { lambdaDispatch } from "./audit/dispatch";
 import { DynamoAuditStore } from "./audit/store";
 import { S3FileStorage } from "./audit/storage";
 
@@ -142,6 +144,8 @@ const audit =
         storage: new S3FileStorage(new S3Client({}), process.env.UPLOAD_BUCKET_NAME),
         authMode: process.env.AUTH_MODE === "cognito" ? "cognito" : "demo",
         maxUploadBytes: Number(process.env.MAX_UPLOAD_BYTES) || undefined,
+        // The judge's verdict, council phases and fix suggestions run on the pipeline Lambda.
+        dispatch: process.env.PIPELINE_FUNCTION_NAME ? lambdaDispatch(new LambdaClient({}), process.env.PIPELINE_FUNCTION_NAME) : undefined,
       })
     : undefined;
 
