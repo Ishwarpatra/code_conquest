@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useCycle } from "../hooks/useCycle";
 
 export type JudgeMood = "typing" | "searching" | "thinking" | "asking" | "approve" | "reject" | "idle";
@@ -37,7 +37,6 @@ export function JudgeScene({
   working?: boolean;
   caption?: string;
 }) {
-  const uid = useId().replace(/:/g, "");
   const step = useCycle(WORK_STEPS.length, 2600, working);
   const current = working ? WORK_STEPS[step]! : null;
   const m: JudgeMood = current ? current.mood : mood;
@@ -57,24 +56,24 @@ export function JudgeScene({
         </div>
         <svg viewBox="0 0 360 280" className="judge-svg" role="img" aria-label={caption ?? "A triangle-headed robot judge sitting at a desk"}>
           <defs>
-            <linearGradient id={`jr-head-${uid}`} x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id="jr-head" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0" stopColor="#b79bff" />
               <stop offset="1" stopColor="#7c4dff" />
             </linearGradient>
-            <linearGradient id={`jr-beam-${uid}`} x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id="jr-beam" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0" stopColor="#9672ff" stopOpacity="0.28" />
               <stop offset="1" stopColor="#9672ff" stopOpacity="0" />
             </linearGradient>
-            <clipPath id={`jr-holo-${uid}`}><rect x="262" y="66" width="82" height="96" rx="6" /></clipPath>
+            <clipPath id="jr-holo"><rect x="262" y="66" width="82" height="96" rx="6" /></clipPath>
           </defs>
 
           {/* spotlight */}
-          <polygon points="180,0 330,215 30,215" fill={`url(#jr-beam-${uid})`} />
+          <polygon points="180,0 330,215 30,215" fill="url(#jr-beam)" />
 
           {/* hologram screen */}
           <g className="jr-holo">
             <rect x="262" y="66" width="82" height="96" rx="6" fill="rgba(46,211,183,0.07)" stroke="#2ed3b7" strokeOpacity="0.55" />
-            <g clipPath={`url(#jr-holo-${uid})`}>
+            <g clipPath="url(#jr-holo)">
               <g className="jr-code">
                 {Array.from({ length: 16 }, (_, i) => (
                   <rect key={i} x={272 + [0, 6, 12, 6][i % 4]!} y={74 + i * 9} width={[48, 30, 56, 38][i % 4]!} height="3.5" rx="1.7" fill="#2ed3b7" opacity={[0.8, 0.6, 0.75, 0.55][i % 4]} />
@@ -109,7 +108,7 @@ export function JudgeScene({
             <g className="jr-head">
               <line x1="180" y1="38" x2="180" y2="20" stroke="#b79bff" strokeWidth="3" strokeLinecap="round" />
               <circle className="jr-antenna" cx="180" cy="17" r="5" fill="#f2c230" />
-              <polygon points="180,36 246,148 114,148" fill={`url(#jr-head-${uid})`} stroke="#d8ccff" strokeOpacity="0.55" strokeWidth="2" strokeLinejoin="round" />
+              <polygon points="180,36 246,148 114,148" fill="url(#jr-head)" stroke="#d8ccff" strokeOpacity="0.55" strokeWidth="2" strokeLinejoin="round" />
               {/* judge's wig curls */}
               <g fill="#f4f2fa" opacity="0.95">
                 <circle cx="132" cy="122" r="8" /><circle cx="125" cy="136" r="8" /><circle cx="228" cy="122" r="8" /><circle cx="235" cy="136" r="8" />
