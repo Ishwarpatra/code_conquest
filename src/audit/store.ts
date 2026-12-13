@@ -78,15 +78,15 @@ export class MemoryAuditStore implements AuditStore {
 
   async getUser(id: string) {
     const u = this.users.get(id);
-    return u ? { ...u, stages: [...u.stages] } : undefined;
+    return u ? { ...u } : undefined;
   }
 
   async saveUser(user: UserProfile) {
-    this.users.set(user.id, { ...user, stages: [...user.stages] });
+    this.users.set(user.id, { ...user });
   }
 
   async listUsers() {
-    return [...this.users.values()].map((u) => ({ ...u, stages: [...u.stages] }));
+    return [...this.users.values()].map((u) => ({ ...u }));
   }
 
   private readonly counters = new Map<string, number>();
@@ -103,8 +103,8 @@ export class MemoryAuditStore implements AuditStore {
  * Single-table layout:
  *   project: pk=PROJECT#<id>, sk=META,    gsi1pk=PROJECT, gsi1sk=<updatedAt>
  *   user:    pk=USER#<id>,    sk=PROFILE, gsi1pk=USER,    gsi1sk=<name>
- * Each project (with its findings, questions, reviews and audit log) is one
- * item, so stage rules are enforced atomically with a revision check.
+ * Each project (with its findings, questions, verdict, council and audit log)
+ * is one item, so workflow rules are enforced atomically with a revision check.
  */
 export class DynamoAuditStore implements AuditStore {
   constructor(
