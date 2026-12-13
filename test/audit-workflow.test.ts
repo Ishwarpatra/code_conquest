@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Project, UserProfile } from "../src/audit/model";
+import { STAGE_INFO, type Project, type UserProfile } from "../src/audit/model";
 import { bandFor, computeScore } from "../src/audit/scoring";
 import { DEMO_USERS } from "../src/audit/users";
 import {
@@ -46,8 +46,9 @@ function answerAll(p: Project): Project {
   return answerQuestions(p, ctx("team-asha"), p.questions.map((q) => ({ questionId: q.id, answer: "Our answer." })));
 }
 
-const pass = { stage: 1, decision: "pass", checklist: { code_matches: true } };
-const accept = { stage: 2, decision: "accept" };
+const checklist = (stage: 1 | 2 | 3) => Object.fromEntries(STAGE_INFO[stage].checklist.map((item) => [item.id, true]));
+const pass = { stage: 1, decision: "pass", checklist: checklist(1) };
+const accept = { stage: 2, decision: "accept", checklist: checklist(2) };
 const ratings = (r: number[]) => ({ feasibility: r[0], value: r[1], validity: r[2], privacy: r[3], ethics: r[4] });
 
 describe("scoring", () => {
@@ -73,6 +74,11 @@ describe("three-stage workflow", () => {
     expect(p.assignments).toEqual({ "1": ["demo-domain", "demo-privacy"], "2": ["demo-legal", "demo-ethics"], "3": ["demo-caio", "demo-advisor"] });
   });
 
+  it("requires at least one reviewer for every stage when a project is created", () => {
+    expect(() => createProject(ctx("team-asha"), { name: "No reviewers", description: "x" }, { "1": ["demo-domain"], "2": [], "3": ["demo-caio"] }))
+      .toThrow(/at least one reviewer to Stage 2/);
+  });
+
   it("opens Stage 1 only after every AI Judge question is answered", () => {
     let p = analysedProject();
     expect(p.status).toBe("questions");
@@ -91,6 +97,7 @@ describe("three-stage workflow", () => {
   it("moves on only when every assigned reviewer approves, in stage order", () => {
     let p = answerAll(analysedProject());
     expect(() => submitReview(p, ctx("legal"), accept)).toThrow(/Stage 1 is open/);
+    expect(() => submitReview(p, ctx("domain"), { stage: 1, decision: "pass" })).toThrow(/Confirm every Stage 1 checklist item/);
     p = submitReview(p, ctx("domain"), pass);
     expect(p.status).toBe("stage1");
     expect(() => submitReview(p, ctx("domain"), pass)).toThrow(/already/);
@@ -101,9 +108,9 @@ describe("three-stage workflow", () => {
     p = submitReview(p, ctx("ethics"), accept);
     expect(p.status).toBe("stage3");
 
-    p = submitReview(p, ctx("caio"), { stage: 3, decision: "score", ratings: ratings([8, 7, 6, 9, 8]) });
+    p = submitReview(p, ctx("caio"), { stage: 3, decision: "score", ratings: ratings([8, 7, 6, 9, 8]), checklist: checklist(3) });
     expect(p.status).toBe("stage3");
-    p = submitReview(p, ctx("advisor"), { stage: 3, decision: "score", ratings: ratings([8, 7, 6, 9, 8]) });
+    p = submitReview(p, ctx("advisor"), { stage: 3, decision: "score", ratings: ratings([8, 7, 6, 9, 8]), checklist: checklist(3) });
     expect(p.status).toBe("scored");
     expect(p.score).toMatchObject({ total: 75, band: "approved", reviewers: 2 });
     expect(p.audit.map((a) => a.action)).toContain("scored");
@@ -158,6 +165,7 @@ describe("three-stage workflow", () => {
     p = submitReview(p, ctx("domain"), pass);
     expect(() => setAssignments(p, ctx("domain"), { "1": [] }, users)).toThrow(/Only an admin/);
     expect(() => setAssignments(p, ctx("admin"), { "1": ["demo-team-asha"] }, users)).toThrow(/not a reviewer/);
+    expect(() => setAssignments(p, ctx("admin"), { "2": [] }, users)).toThrow(/at least one reviewer/);
     p = setAssignments(p, ctx("admin"), { "1": ["demo-domain"] }, users);
     expect(p.status).toBe("stage2");
   });
@@ -180,7 +188,7 @@ describe("three-stage workflow", () => {
   });
 
   it("ignores uploads that don't match the expected key", () => {
-    const p = createProject(ctx("team-asha"), { name: "x", description: "y" }, { "1": [], "2": [], "3": [] });
+    const p = createProject(ctx("team-asha"), { name: "x", description: "y" }, { "1": ["r1"], "2": ["r2"], "3": ["r3"] });
     expect(beginAnalysis({ ...p, pendingUploadKey: "uploads/a/v1/a.py" }, { key: "uploads/a/v1/other.py", name: "other.py", size: 1 }, NOW)).toBeNull();
   });
 });

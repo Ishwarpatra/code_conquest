@@ -228,8 +228,8 @@ function readTarGz(bytes: Uint8Array, out: Collector): void {
   }
 }
 
-export function extractUpload(fileName: string, bytes: Uint8Array): Extraction {
-  if (bytes.length > EXTRACT_LIMITS.maxUploadBytes) throw new ExtractionError("The upload is larger than 20 MB.");
+export function extractUpload(fileName: string, bytes: Uint8Array, maxUploadBytes = EXTRACT_LIMITS.maxUploadBytes): Extraction {
+  if (bytes.length > maxUploadBytes) throw new ExtractionError(`The upload is larger than ${Math.round(maxUploadBytes / 1024 / 1024)} MB.`);
   if (bytes.length === 0) throw new ExtractionError("The upload is empty.");
   const out = new Collector();
   const e = ext(fileName);

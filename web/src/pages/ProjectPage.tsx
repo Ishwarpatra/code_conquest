@@ -5,6 +5,7 @@ import { Notice, Spinner } from "../components/ui";
 import { UploadForm } from "../components/UploadForm";
 import { timeAgo } from "../format";
 import { useLoad } from "../hooks/useLoad";
+import { clearUploadPending, isUploadPending } from "../pendingUpload";
 import { href, TABS, type Tab } from "../router";
 import { useSession } from "../session/Session";
 import { MILESTONES, milestoneIndex } from "../status";
@@ -14,12 +15,14 @@ import { ReportTab } from "./project/ReportTab";
 import { ReviewTab } from "./project/ReviewTab";
 
 const TAB_LABEL: Record<Tab, string> = { insights: "AI Insights", judge: "AI Judge", review: "Review board", report: "Report" };
-const changing = (p: Project) => p.status === "analysing" || (p.status === "awaiting_upload" && Boolean(p.file));
-
 export function ProjectPage({ id, tab }: { id: string; tab: Tab }) {
   const { api, user } = useSession();
   const load = useCallback((signal: AbortSignal) => api.getProject(id, signal), [api, id]);
-  const state = useLoad(load, changing, 2000);
+  const pollWhileChanging = useCallback((p: Project) => {
+    if (p.status !== "awaiting_upload") clearUploadPending(p.id);
+    return p.status === "analysing" || (p.status === "awaiting_upload" && (Boolean(p.file) || isUploadPending(p.id)));
+  }, []);
+  const state = useLoad(load, pollWhileChanging, 2000);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const p = state.data;
 

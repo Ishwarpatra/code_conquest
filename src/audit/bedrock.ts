@@ -111,7 +111,7 @@ function fileBlock(f: TextFile, maxChars: number): string {
 }
 
 /** Groups files into batches of roughly BATCH_CHARS, summarising file by file. */
-export function batchFiles(files: TextFile[]): { batches: TextFile[][]; truncated: boolean } {
+export function batchFiles(files: TextFile[]): { batches: TextFile[][]; truncated: boolean; truncatedFiles: string[]; skippedFiles: string[] } {
   const ordered = [...files].sort((a, b) => rank(a) - rank(b));
   const batches: TextFile[][] = [];
   let current: TextFile[] = [];
@@ -128,11 +128,15 @@ export function batchFiles(files: TextFile[]): { batches: TextFile[][]; truncate
     size += len;
   }
   if (current.length) batches.push(current);
-  if (batches.length > MAX_BATCHES) {
-    truncated = true;
-    batches.length = MAX_BATCHES;
-  }
-  return { batches, truncated };
+  if (batches.length > MAX_BATCHES) truncated = true;
+  const included = batches.slice(0, MAX_BATCHES);
+  const includedPaths = new Set(included.flatMap((batch) => batch.map((file) => file.path)));
+  return {
+    batches: included,
+    truncated,
+    truncatedFiles: included.flatMap((batch) => batch.filter((file) => file.text.length > BATCH_CHARS).map((file) => file.path)),
+    skippedFiles: files.filter((file) => !includedPaths.has(file.path)).map((file) => file.path),
+  };
 }
 
 function rank(f: TextFile): number {
@@ -177,17 +181,23 @@ export class BedrockAnalyzer implements Analyzer {
 
   async analyse({ description, files }: { description: string; files: TextFile[] }): Promise<AnalysisResult> {
     const known = new Set(files.map((f) => f.path));
-    const { batches, truncated } = batchFiles(files);
+    const { batches, truncated, truncatedFiles, skippedFiles } = batchFiles(files);
+    const coverage = {
+      analysedFiles: batches.flatMap((batch) => batch.map((file) => file.path)),
+      truncatedFiles,
+      skippedFiles,
+    };
     const partials: AnalysisResult[] = [];
     for (const [i, batch] of batches.entries()) {
       const prompt =
         `Team's description of the project (their claims):\n<description>\n${description}\n</description>\n\n` +
         `Files, part ${i + 1} of ${batches.length}:\n\n${batch.map((f) => fileBlock(f, BATCH_CHARS)).join("\n\n")}\n\n` +
         "Analyse these files. Summarise what they do and report findings with evidence and fixes.";
-      partials.push(await this.validated(REPORT_TOOL, prompt, (raw) => validateAnalysis(raw, known)));
+      const includedInBatch = new Set(batch.map((file) => file.path));
+      partials.push(await this.validated(REPORT_TOOL, prompt, (raw) => validateAnalysis(raw, includedInBatch)));
     }
     const dropped = partials.reduce((n, p) => n + p.dropped, 0);
-    if (partials.length === 1) return { ...partials[0]!, dropped };
+    if (partials.length === 1) return { ...partials[0]!, dropped, coverage };
 
     // Combine the per-batch results into one report.
     const combinePrompt =
@@ -196,7 +206,7 @@ export class BedrockAnalyzer implements Analyzer {
       partials.map((p, i) => `<part n="${i + 1}">\n${JSON.stringify({ summary: p.summary, strengths: p.strengths, findings: p.findings.map((f) => ({ issue: f.title, severity: f.severity, category: f.category, evidence: f.evidence, fix: f.fix })) })}\n</part>`).join("\n\n") +
       `\n\nKnown file paths: ${[...known].join(", ")}\n\nMerge these into one report: one overall summary, deduplicated findings (keep the evidence file paths exactly), and strengths.`;
     const merged = await this.validated(REPORT_TOOL, combinePrompt, (raw) => validateAnalysis(raw, known));
-    return { ...merged, dropped: dropped + merged.dropped };
+    return { ...merged, dropped: dropped + merged.dropped, coverage };
   }
 
   async judge({ description, summary, findings }: { description: string; summary: string; findings: DraftFinding[] }): Promise<JudgeResult> {

@@ -108,6 +108,10 @@ describe("codeconquest flows against the real backend", () => {
       await act(async () => {
         window.location.hash = projectHash;
       });
+      for (const label of ["Does the code match the description?", "Is personal data protected?", "Are secrets kept out of the code?", "Is the business need clear?"]) {
+        const checkbox = await screen.findByLabelText(label);
+        if (!(checkbox as HTMLInputElement).checked) await user.click(checkbox);
+      }
       await user.click(await screen.findByRole("button", { name: "Pass to Stage 2" }));
       expect((await screen.findAllByText("Passed")).length).toBeGreaterThan(0);
     }
