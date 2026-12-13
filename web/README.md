@@ -67,11 +67,12 @@ Some school, office and provider networks can't reach `*.execute-api.<region>.am
 
 | Source | Target |
 | --- | --- |
+| `/cognito` | `https://cognito-idp.<region>.amazonaws.com/` |
 | `/api/<*>` | `<ApiUrl>/<*>` |
 | `/cognito/<*>` | `https://cognito-idp.<region>.amazonaws.com/<*>` |
 | `/upload/<*>` | `https://<UploadBucketName>.s3.<region>.amazonaws.com/<*>` |
 
-Uploads use presigned POST forms, which don't sign the host, so they work through the proxy. Requests through the proxy are same-origin, so CORS no longer applies to them.
+Keep the exact `/cognito` rule first: Amplify sign-in posts to `/cognito` with no trailing slash, and without that rule Amplify Hosting redirects it to `/cognito/`, which the browser follows as a GET, so sign-up fails with "The server did not understand the operation that was requested." Uploads use presigned POST forms, which don't sign the host, so they work through the proxy. Requests through the proxy are same-origin, so CORS no longer applies to them.
 
 ## Scripts
 
