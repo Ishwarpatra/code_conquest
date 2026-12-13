@@ -1,6 +1,8 @@
 import { useCallback } from "react";
 import type { Project } from "../../api/types";
 import { BandPill, SeverityTag } from "../../components/StatusPill";
+import { ScoreGauge, VoteTri } from "../../components/TriBot";
+import { memberTitle, VOTE } from "../../council";
 import { Notice, Spinner } from "../../components/ui";
 import { fullDate } from "../../format";
 import { useLoad } from "../../hooks/useLoad";
@@ -38,9 +40,12 @@ export function ReportTab({ project, onChange }: { project: Project; onChange: (
         {r.score ? (
           <>
             <div className="score-big">
-              <span className="score-num">{r.score.total}</span>
-              <span className="score-of">/100</span>
-              <BandPill band={r.score.band} />
+              <ScoreGauge total={r.score.total} label="Approval score" />
+              <div>
+                <span className="score-num">{r.score.total}</span>
+                <span className="score-of">/100</span>
+                <BandPill band={r.score.band} />
+              </div>
             </div>
             <table className="breakdown">
               <caption className="sr-only">Score by criterion</caption>
@@ -59,10 +64,10 @@ export function ReportTab({ project, onChange }: { project: Project; onChange: (
                 ))}
               </tbody>
             </table>
-            <p className="hint">Average of {r.score.reviewers} Stage 3 reviewer{r.score.reviewers === 1 ? "" : "s"}. Bands: 75+ approved, 50–74 conditional, below 50 not approved.</p>
+            <p className="hint">Average of {r.score.reviewers} AI rating{r.score.reviewers === 1 ? "" : "s"} ({r.council && r.council.phase > 0 ? "council members" : "the AI Judge"}). Bands: 75+ green, 50–74 amber, below 50 red.</p>
           </>
         ) : (
-          <p className="dim">Not scored yet. The score is set when every Stage 3 reviewer has rated the project.</p>
+          <p className="dim">Not scored yet. The score is set when the AI Judge approves and the AI Council (or the fast track) finishes.</p>
         )}
       </section>
 
@@ -107,23 +112,46 @@ export function ReportTab({ project, onChange }: { project: Project; onChange: (
         )}
       </section>
 
-      <section className="card" aria-labelledby="rdec-h">
-        <h3 id="rdec-h" className="card-title">Decision history</h3>
-        {r.decisions.length === 0 ? <p className="dim">No decisions yet.</p> : (
-          <table className="table">
-            <thead><tr><th scope="col">When</th><th scope="col">Stage</th><th scope="col">Reviewer</th><th scope="col">Decision</th><th scope="col">Comment</th></tr></thead>
-            <tbody>
-              {r.decisions.map((d) => (
-                <tr key={d.id}>
-                  <td>{fullDate(d.createdAt)}</td>
-                  <td>v{d.version} · {d.stage}</td>
-                  <td>{d.reviewerName}<div className="dim small">{d.reviewerTitle}</div></td>
-                  <td>{d.decision}</td>
-                  <td>{[d.comment, ...d.fixes].filter(Boolean).join(" · ") || "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <section className="card" aria-labelledby="rver-h">
+        <h3 id="rver-h" className="card-title">AI Judge verdict</h3>
+        {r.verdict ? (
+          <>
+            <p><strong className={r.verdict.decision === "approve" ? "ok-msg" : "field-error"}>{r.verdict.decision === "approve" ? "Approved" : "Rejected"}</strong> (version {r.verdict.version}) — {r.verdict.summary}</p>
+            <ul className="ticks">{r.verdict.reasons.map((x, i) => <li key={i}>{x}</li>)}</ul>
+            <p className="dim small">{r.verdict.analyser} · {fullDate(r.verdict.decidedAt)}</p>
+          </>
+        ) : <p className="dim">The AI Judge hasn't decided yet.</p>}
+      </section>
+
+      <section className="card" aria-labelledby="rcou-h">
+        <h3 id="rcou-h" className="card-title">AI Council</h3>
+        {!r.council ? <p className="dim">The council hasn't sat.</p> : (
+          <>
+            <p className="dim">{r.council.plan.reason} {r.council.plan.seats.length} seat{r.council.plan.seats.length === 1 ? "" : "s"}.</p>
+            {r.council.phase === 0 ? <p>No council was convened. The score is the AI Judge's.</p> : (
+              <>
+                {r.council.summary ? <p>{r.council.summary}</p> : null}
+                {r.council.conditions.length ? (
+                  <>
+                    <h4 className="mini-h">Issues to fix</h4>
+                    <ul className="ticks">{r.council.conditions.map((x, i) => <li key={i}>{x}</li>)}</ul>
+                  </>
+                ) : null}
+                <table className="table">
+                  <thead><tr><th scope="col">Member</th><th scope="col">Stance</th><th scope="col">Reasoning</th></tr></thead>
+                  <tbody>
+                    {r.council.stances.map((s) => (
+                      <tr key={s.member}>
+                        <td>{memberTitle(s.member)}</td>
+                        <td><span className="inline-vote"><VoteTri vote={s.vote} size={16} /> {VOTE[s.vote].label}</span></td>
+                        <td>{s.reasoning}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
+          </>
         )}
       </section>
 
