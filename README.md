@@ -1,8 +1,14 @@
 # codeconquest
 
+<img src="web/public/favicon.svg" alt="codeconquest icon" width="40" align="right" />
+
+![codeconquest: Ship AI that has been checked](web/public/social-preview.png)
+
 **AI project audit and approval platform.** Teams upload an AI project; Amazon Bedrock analyses the actual files; an AI Judge questions where the team's claims and the code disagree and approves or rejects; an AI Council of specialist robots, sized to the project, discusses it, questions the team, debates and agrees a score out of 100. Reviewers keep read-only access and can add or dismiss findings; every AI verdict is in the audit log.
 
 Built on the AWS Serverless Starter: TypeScript, AWS CDK, API Gateway HTTP API, Lambda, DynamoDB, S3, Step Functions, Bedrock and Cognito-authenticated deployment by default, with a React frontend in [`web/`](web/README.md).
+
+**Brand assets:** the favicon is [`web/public/favicon.svg`](web/public/favicon.svg) and the social preview (1200 x 630, used for link cards) is [`web/public/social-preview.png`](web/public/social-preview.png). Both are linked from [`web/index.html`](web/index.html). Link crawlers need an absolute image URL, so once the site has a public address, change the two `/social-preview.png` meta tags to the full URL.
 
 **Nothing deploys automatically.** Installing, testing, running locally and `cdk synth` don't create AWS resources. `cdk bootstrap` and `cdk deploy` are explicit, owner-run AWS actions.
 
