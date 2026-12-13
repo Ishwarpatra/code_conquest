@@ -12,11 +12,6 @@ const config: PlatformConfig = {
   authMode: "cognito",
   maxUploadBytes: 10_000_000,
   criteria: [],
-  stages: {
-    "1": { title: "Stage 1", outcome: "", checklist: [] },
-    "2": { title: "Stage 2", outcome: "", checklist: [] },
-    "3": { title: "Stage 3", outcome: "", checklist: [] },
-  },
   demoUsers: [],
 };
 
@@ -159,6 +154,7 @@ describe("Cognito auth flows", () => {
     const user = userEvent.setup();
     render(<App api={api} auth={auth.service} />);
 
+    await user.click((await screen.findAllByRole("link", { name: "Sign in" }))[0]!);
     await screen.findByRole("heading", { name: "Sign in" });
     await user.type(screen.getByLabelText("Email"), "sam@example.com");
     await user.type(screen.getByLabelText("Password", { selector: "input" }), "Passw0rd1");
