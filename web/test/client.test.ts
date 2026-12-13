@@ -21,6 +21,16 @@ async function caught(p: Promise<unknown>): Promise<ApiError> {
 }
 
 describe("API client", () => {
+  it("sends uploads to the proxy address when one is set, keeping the signed fields", async () => {
+    const upload = { url: "https://bucket.s3.ap-south-2.amazonaws.com/", fields: { key: "k", Policy: "p" }, maxBytes: 10, expiresAt: "" };
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ project, upload }));
+    const plain = await client(fetch).createProject({ name: "n", description: "d", fileName: "a.zip", fileSize: 1 });
+    expect(plain.upload.url).toBe(upload.url);
+    const api = createApiClient({ baseUrl: BASE, getHeaders: async () => ({}), fetch, uploadUrl: "https://site.test/upload/" });
+    const proxied = await api.newVersion("p/1", { fileName: "a.zip", fileSize: 1 });
+    expect(proxied.upload).toEqual({ ...upload, url: "https://site.test/upload/" });
+  });
+
   it("sends the identity headers on every call, and none on /config", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ project, user: {}, users: [], projects: [] }));
     const api = client(fetch, { "X-Demo-User": "demo-legal" });

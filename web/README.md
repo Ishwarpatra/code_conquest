@@ -43,6 +43,10 @@ Read at build time and **bundled into public JavaScript**: only public identifie
 | `VITE_COGNITO_USER_POOL_ID` | When auth is on | CDK `CognitoUserPoolId` |
 | `VITE_COGNITO_APP_CLIENT_ID` | When auth is on | CDK `CognitoAppClientId` |
 | `VITE_AWS_REGION` | When auth is on | The stack's Region; must match the user pool ID prefix |
+| `VITE_UPLOAD_URL` | No | Sends uploads here instead of the bucket address, for a proxy (e.g. `/upload`) |
+| `VITE_COGNITO_ENDPOINT` | No | Cognito user-pool endpoint, for a proxy (e.g. `/cognito`) |
+
+`VITE_API_BASE_URL`, `VITE_UPLOAD_URL` and `VITE_COGNITO_ENDPOINT` may be paths starting with `/`; they are read against the address the app is served from.
 
 The app validates these on start and shows a setup screen listing any problem. It refuses to start if a `VITE_*` name looks like a secret. If the frontend's auth setting doesn't match the backend's mode (from `GET /config`), it says so.
 
@@ -56,6 +60,18 @@ Switching or signing out remounts the app, so no data from the previous user sta
 ## CORS
 
 The API **and the upload bucket** must allow the exact origin the app is served from (scheme, host and port). The backend default is `http://localhost:5173`, which `pnpm dev` uses; the dev server is pinned to that port. Use `http://localhost:5173`, not `http://127.0.0.1:5173`. For `pnpm preview` (port 4173) or a hosted site, deploy with `-c corsOrigins=http://localhost:5173,https://your-site.example`. A CORS failure shows as "Couldn't reach the API".
+
+## Networks that block AWS addresses
+
+Some school, office and provider networks can't reach `*.execute-api.<region>.amazonaws.com`, Cognito or S3 directly, which also shows as "Couldn't reach the API". On Amplify Hosting, add these rewrites (status `200`, a proxy) so every call goes through the site's own address, and build with `VITE_API_BASE_URL=/api`, `VITE_UPLOAD_URL=/upload`, `VITE_COGNITO_ENDPOINT=/cognito`:
+
+| Source | Target |
+| --- | --- |
+| `/api/<*>` | `<ApiUrl>/<*>` |
+| `/cognito/<*>` | `https://cognito-idp.<region>.amazonaws.com/<*>` |
+| `/upload/<*>` | `https://<UploadBucketName>.s3.<region>.amazonaws.com/<*>` |
+
+Uploads use presigned POST forms, which don't sign the host, so they work through the proxy. Requests through the proxy are same-origin, so CORS no longer applies to them.
 
 ## Scripts
 

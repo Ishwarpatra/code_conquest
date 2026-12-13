@@ -26,6 +26,26 @@ describe("parseConfig", () => {
     });
   });
 
+  it("reads proxy paths against the site's own address", () => {
+    const origin = "https://main.example.amplifyapp.com";
+    expect(
+      parseConfig(
+        { VITE_API_BASE_URL: "/api/", VITE_UPLOAD_URL: "/upload", VITE_AUTH_ENABLED: "true", VITE_COGNITO_ENDPOINT: "/cognito", ...cognito },
+        origin,
+      ),
+    ).toEqual({
+      apiBaseUrl: `${origin}/api`,
+      uploadUrl: `${origin}/upload`,
+      authEnabled: true,
+      cognito: { userPoolId: "eu-west-2_AbC123", appClientId: "1a2b3c4d5e6f7g8h9i0j", region: "eu-west-2", endpoint: `${origin}/cognito` },
+    });
+  });
+
+  it("rejects a path when there is no address to read it against", () => {
+    expect(problems({ VITE_API_BASE_URL: "/api" })).toEqual([expect.stringMatching(/VITE_API_BASE_URL/)]);
+    expect(problems({ VITE_API_BASE_URL: "https://x.test", VITE_UPLOAD_URL: "ftp://x" })).toEqual([expect.stringMatching(/VITE_UPLOAD_URL/)]);
+  });
+
   it("treats a missing VITE_AUTH_ENABLED as false, matching the backend default", () => {
     expect(parseConfig({ VITE_API_BASE_URL: "http://localhost:3000" }).authEnabled).toBe(false);
   });

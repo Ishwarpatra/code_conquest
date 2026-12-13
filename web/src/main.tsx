@@ -17,7 +17,7 @@ const root = createRoot(document.getElementById("root")!);
 async function start() {
   let config: AppConfig;
   try {
-    config = parseConfig(import.meta.env);
+    config = parseConfig(import.meta.env, window.location.origin);
   } catch (error) {
     const problems = error instanceof ConfigError ? error.problems : [String(error)];
     root.render(
@@ -38,6 +38,7 @@ async function start() {
 
   const api = createApiClient({
     baseUrl: config.apiBaseUrl,
+    uploadUrl: config.uploadUrl,
     getHeaders: async (): Promise<Record<string, string>> => {
       if (auth.enabled) {
         const token = await auth.getAccessToken();

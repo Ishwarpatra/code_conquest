@@ -2,12 +2,16 @@ export interface CognitoConfig {
   userPoolId: string;
   appClientId: string;
   region: string;
+  /** Cognito user-pool endpoint, when sign-in goes through a proxy on the site's own address. */
+  endpoint?: string;
 }
 
 export interface AppConfig {
   apiBaseUrl: string;
   authEnabled: boolean;
   cognito?: CognitoConfig;
+  /** Replaces the upload bucket address in upload tickets, when uploads go through a proxy. */
+  uploadUrl?: string;
 }
 
 export class ConfigError extends Error {
@@ -31,10 +35,26 @@ const APP_CLIENT_ID = /^[\w+]+$/;
 const SECRET_LIKE = /SECRET|ACCESS_KEY|PRIVATE_KEY|PASSWORD/i;
 
 /**
- * Reads and validates VITE_* settings. Pure, so it can be tested with any
- * env object; main.tsx passes import.meta.env.
+ * An http(s) URL without query or hash and without a trailing slash. A path
+ * such as "/api" is read against `origin`, the address the app is served
+ * from, so one build works on every Amplify branch.
  */
-export function parseConfig(env: Env): AppConfig {
+function parseUrl(raw: string, origin: string | undefined): string | null {
+  try {
+    const url = raw.startsWith("/") && origin ? new URL(raw, origin) : new URL(raw);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    if (url.search || url.hash) return null;
+    return url.toString().replace(/\/+$/, "");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reads and validates VITE_* settings. Pure, so it can be tested with any
+ * env object; main.tsx passes import.meta.env and window.location.origin.
+ */
+export function parseConfig(env: Env, origin?: string): AppConfig {
   const problems: string[] = [];
 
   for (const key of Object.keys(env)) {
@@ -50,14 +70,16 @@ export function parseConfig(env: Env): AppConfig {
   if (!rawBase) {
     problems.push("Set VITE_API_BASE_URL to the ApiUrl output of the CDK stack.");
   } else {
-    try {
-      const url = new URL(rawBase);
-      if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("protocol");
-      if (url.search || url.hash) throw new Error("query");
-      apiBaseUrl = url.toString().replace(/\/+$/, "");
-    } catch {
-      problems.push(`VITE_API_BASE_URL must be an http(s) URL without a query string (got "${rawBase}").`);
+    apiBaseUrl = parseUrl(rawBase, origin) ?? "";
+    if (!apiBaseUrl) {
+      problems.push(`VITE_API_BASE_URL must be an http(s) URL or a path starting with "/", without a query string (got "${rawBase}").`);
     }
+  }
+
+  const rawUpload = read(env, "VITE_UPLOAD_URL");
+  const uploadUrl = rawUpload ? parseUrl(rawUpload, origin) : undefined;
+  if (uploadUrl === null) {
+    problems.push(`VITE_UPLOAD_URL must be an http(s) URL or a path starting with "/" (got "${rawUpload}").`);
   }
 
   const rawAuth = read(env, "VITE_AUTH_ENABLED").toLowerCase();
@@ -91,9 +113,15 @@ export function parseConfig(env: Env): AppConfig {
       problems.push(`VITE_AWS_REGION (${region}) does not match the user pool's Region (${poolRegion}).`);
     }
 
-    cognito = { userPoolId, appClientId, region };
+    const rawEndpoint = read(env, "VITE_COGNITO_ENDPOINT");
+    const endpoint = rawEndpoint ? parseUrl(rawEndpoint, origin) : undefined;
+    if (endpoint === null) {
+      problems.push(`VITE_COGNITO_ENDPOINT must be an http(s) URL or a path starting with "/" (got "${rawEndpoint}").`);
+    }
+
+    cognito = { userPoolId, appClientId, region, ...(endpoint ? { endpoint } : {}) };
   }
 
   if (problems.length > 0) throw new ConfigError(problems);
-  return { apiBaseUrl, authEnabled, ...(cognito ? { cognito } : {}) };
+  return { apiBaseUrl, authEnabled, ...(cognito ? { cognito } : {}), ...(uploadUrl ? { uploadUrl } : {}) };
 }

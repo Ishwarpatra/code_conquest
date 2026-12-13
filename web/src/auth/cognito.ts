@@ -24,6 +24,7 @@ export function createCognitoAuthService(config: CognitoConfig): AuthService {
       Cognito: {
         userPoolId: config.userPoolId,
         userPoolClientId: config.appClientId,
+        ...(config.endpoint ? { userPoolEndpoint: config.endpoint } : {}),
         loginWith: { email: true },
         signUpVerificationMethod: "code",
       },

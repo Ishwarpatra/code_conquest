@@ -12,6 +12,12 @@ export interface ApiClientOptions {
   getHeaders: () => Promise<Record<string, string>>;
   fetch?: typeof fetch;
   timeoutMs?: number;
+  /**
+   * Sends uploads here instead of the bucket address in the ticket, for a
+   * proxy on the site's own address. Presigned POST forms do not sign the
+   * host, so the same fields stay valid.
+   */
+  uploadUrl?: string;
 }
 
 type Body = Record<string, unknown> | undefined;
@@ -64,6 +70,10 @@ export function createApiClient(options: ApiClientOptions) {
     if (!r.project || typeof r.project.id !== "string") throw new ApiError(200, "invalid_response");
     return r.project;
   };
+  const withUploadUrl = async (p: Promise<{ project: Project; upload: UploadTicket }>) => {
+    const r = await p;
+    return options.uploadUrl && r.upload ? { ...r, upload: { ...r.upload, url: `${options.uploadUrl.replace(/\/+$/, "")}/` } } : r;
+  };
 
   return {
     config: (signal?: AbortSignal) => request<PlatformConfig>("GET", "/config", undefined, signal, false),
@@ -79,10 +89,10 @@ export function createApiClient(options: ApiClientOptions) {
       return r.projects as ProjectSummary[];
     },
     createProject: (input: { name: string; description: string; fileName: string; fileSize: number; humanReview?: boolean }) =>
-      request<{ project: Project; upload: UploadTicket }>("POST", "/projects", input),
+      withUploadUrl(request<{ project: Project; upload: UploadTicket }>("POST", "/projects", input)),
     getProject: (id: string, signal?: AbortSignal) => projectOf(request("GET", `/projects/${enc(id)}`, undefined, signal)),
     newVersion: (id: string, input: { fileName: string; fileSize: number }) =>
-      request<{ project: Project; upload: UploadTicket }>("POST", `/projects/${enc(id)}/versions`, input),
+      withUploadUrl(request<{ project: Project; upload: UploadTicket }>("POST", `/projects/${enc(id)}/versions`, input)),
     answer: (id: string, answers: { questionId: string; answer: string }[]) =>
       projectOf(request("POST", `/projects/${enc(id)}/answers`, { answers })),
     /** Insights → Judge, or Judge approved → Council. `convene` opens a council on the fast track too. */
