@@ -2,7 +2,8 @@ import type { Band, ProjectStatus } from "../api/types";
 import { BAND, STATUS } from "../status";
 
 export function StatusPill({ status }: { status: ProjectStatus }) {
-  const s = STATUS[status];
+  // Projects saved before the AI Council flow can carry an old status; show it rather than crash.
+  const s = STATUS[status] ?? { label: String(status).replace(/_/g, " "), tone: "neutral" };
   return <span className={`status status-${s.tone}`}>{s.label}</span>;
 }
 
