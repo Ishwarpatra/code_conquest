@@ -49,7 +49,7 @@ export function ShareCard({ project, onChange }: { project: Project; onChange: (
         <>
           <p>
             Anyone with this link can see your score, who signed it off, what the AI found and the fingerprint of your file. They
-            cannot see your code, mentor comments or your answers.
+            cannot see your code, reviewer comments or your answers.
           </p>
           <div className="field-row">
             <input className="input mono" readOnly value={link} aria-label="Public evidence link" onFocus={(e) => e.currentTarget.select()} />
@@ -65,7 +65,7 @@ export function ShareCard({ project, onChange }: { project: Project; onChange: (
       ) : (
         <>
           <p>
-            Your project is signed off. You can publish a read-only page that a recruiter or mentor can open without signing in.
+            Your project is scored. You can publish a read-only page that a recruiter or mentor can open without signing in.
             It stays private until you switch it on, and you can switch it off at any time.
           </p>
           <div className="row-actions">
