@@ -1,6 +1,7 @@
 import type { PlatformConfig, UserProfile } from "../api/types";
 import { brand } from "../brand";
 import { ROLE } from "../status";
+import { LandingSections } from "../landing/Sections";
 import { AuthScreen } from "./AuthScreen";
 import { Notice } from "./ui";
 
@@ -24,7 +25,8 @@ export function Landing({
   notice?: string | undefined;
 }) {
   return (
-    <div className="landing">
+    <>
+    <div className="landing" id="top">
       <section className="landing-copy" aria-labelledby="landing-title">
         <p className="eyebrow">{brand.tagline}</p>
         <h1 id="landing-title">Real work, in a form others can trust.</h1>
@@ -44,6 +46,11 @@ export function Landing({
             </li>
           ))}
         </ol>
+        <p className="landing-more">
+          <a href="#how" onClick={(e) => { e.preventDefault(); document.getElementById("how")?.scrollIntoView({ behavior: "smooth" }); }}>
+            See how it works ↓
+          </a>
+        </p>
       </section>
 
       <section aria-label="Sign in">
@@ -54,6 +61,8 @@ export function Landing({
         )}
       </section>
     </div>
+    <LandingSections />
+    </>
   );
 }
 
