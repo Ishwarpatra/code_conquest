@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ConfigError, parseConfig } from "../src/config";
-import { checkTitle } from "../src/validation";
+import { checkDescription, checkProjectName, checkUpload } from "../src/validation";
 
 function problems(env: Record<string, string>): string[] {
   try {
@@ -60,11 +60,20 @@ describe("parseConfig", () => {
   });
 });
 
-describe("checkTitle", () => {
-  it("matches the backend: trimmed length 1 to 160", () => {
-    expect(checkTitle("a")).toEqual({ ok: true, value: "a" });
-    expect(checkTitle(`  ${"x".repeat(160)}  `).ok).toBe(true);
-    expect(checkTitle("x".repeat(161))).toMatchObject({ ok: false, message: expect.stringMatching(/Remove 1 character\./) });
-    expect(checkTitle("   ")).toMatchObject({ ok: false, message: "Enter a title." });
+describe("submission validation", () => {
+  it("checks the project name and that the description holds real claims", () => {
+    expect(checkProjectName("  ")).toMatch(/name/);
+    expect(checkProjectName("Credit scoring")).toBeNull();
+    expect(checkDescription("Too short")).toMatch(/20\+ characters/);
+    expect(checkDescription("Predicts repayment to set starting credit limits.")).toBeNull();
+  });
+
+  it("checks the upload's type and size before asking for a link", () => {
+    const file = (name: string, size: number) => new File([new Uint8Array(size)], name);
+    expect(checkUpload(null, 100)).toMatch(/Choose a file/);
+    expect(checkUpload(file("model.exe", 10), 100)).toMatch(/\.zip/);
+    expect(checkUpload(file("model.ipynb", 0), 100)).toMatch(/empty/);
+    expect(checkUpload(file("big.zip", 3 * 1048576), 2 * 1048576)).toMatch(/limit is 2 MB/);
+    expect(checkUpload(file("project.tar.gz", 10), 100)).toBeNull();
   });
 });

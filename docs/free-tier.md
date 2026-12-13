@@ -14,7 +14,19 @@ The service-specific limits below are not a universal project cost estimate. AWS
 - **DynamoDB:** AWS lists an Always Free allowance of up to 25 GB of storage and 25 provisioned read and write capacity units. This stack defaults to provisioned billing with 1 RCU and 1 WCU. The allowance is shared with other account tables; traffic beyond provisioned capacity can be throttled, while capacity above applicable free limits may be billed on a Paid plan.
 - **API Gateway:** AWS lists 1 million HTTP API calls per month for up to 12 months for eligible new customers. This is not a permanent always-free allowance. AWS says Free account plans activate only Always Free offers, so verify whether API Gateway is available under the account's selected plan or uses credits.
 - **Cognito:** The service is optional and disabled by default. Check current MAU and feature allowances, plus email-delivery behavior, for the target account and Region.
-- **Hosting:** This stack does not create S3 or CloudFront resources. Static site hosting is intentionally left to the parallel frontend project and must be costed separately.
+- **Hosting:** This stack does not host the frontend. Static site hosting (for example S3 + CloudFront) must be costed separately.
+
+## codeconquest audit platform resources
+
+These are added for the audit platform and are not covered by the starter's notes above:
+
+- **Amazon Bedrock:** every analysed project makes model calls (one per batch of files, one to combine when there are several batches, and one for the AI Judge; invalid output is requested once more). Charges are per input and output token and depend on the model. Unchanged files reuse cached results. Use `-c analyzer=heuristic` for a demo with no model charges. See [Bedrock pricing](https://aws.amazon.com/bedrock/pricing/).
+- **DynamoDB audit table:** on-demand (pay per request) because project items are several KB each. Check current on-demand pricing and whether credits apply to your plan.
+- **S3:** stores uploads (up to 20 MB each), extracted text and cached results; all expire after `uploadRetentionDays` (default 30). Requests and storage are billed. See [S3 pricing](https://aws.amazon.com/s3/pricing/).
+- **Step Functions (Standard workflows):** billed per state transition; each analysis is about 5 to 10 transitions including retries. See [Step Functions pricing](https://aws.amazon.com/step-functions/pricing/).
+- **EventBridge:** S3 events delivered to EventBridge, one per upload.
+- **Lambda:** the pipeline function uses 1024 MB and can run for minutes while waiting for Bedrock, so it uses far more GB-seconds per project than the API function.
+- **CloudWatch Logs:** both functions and the state machine log with one-week retention.
 
 AWS's current offer pages: [Lambda and API Gateway](https://aws.amazon.com/free/serverless/), [DynamoDB](https://aws.amazon.com/free/database/), and [API Gateway pricing](https://aws.amazon.com/api-gateway/pricing/).
 

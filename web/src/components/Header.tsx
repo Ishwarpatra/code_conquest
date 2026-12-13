@@ -1,66 +1,55 @@
 import { useState } from "react";
-import type { ItemsApi } from "../api/types";
-import { useAuth } from "../auth/AuthContext";
 import { brand } from "../brand";
-import { useHealth } from "../hooks/useHealth";
+import { href, useRoute } from "../router";
+import { useOptionalSession } from "../session/Session";
+import { ROLE } from "../status";
 import { Logo } from "./ui";
 
-export function Header({ api }: { api: ItemsApi }) {
-  const { state, signOut } = useAuth();
-  const canCallApi = state.status === "signedIn" || state.status === "disabled";
-  const [signingOut, setSigningOut] = useState(false);
+export function Header() {
+  const session = useOptionalSession();
+  const route = useRoute();
+  const [leaving, setLeaving] = useState(false);
 
   return (
     <header className="topbar">
-      <a className="brand" href="#" aria-label={`${brand.appName} home`}>
+      <a className="brand" href={href.dashboard()} aria-label={`${brand.appName} home`}>
         <Logo />
         <span>{brand.appName}</span>
       </a>
-      <div className="topbar-right">
-        {canCallApi ? <HealthPill key={state.status === "signedIn" ? state.user.id : "public"} api={api} /> : null}
-        {state.status === "disabled" ? <span className="pill pill-amber">Public demo</span> : null}
-        {state.status === "signedIn" ? (
-          <>
-            <span className="user" title={state.user.email}>
+      {session ? (
+        <>
+          <nav className="topnav" aria-label="Main">
+            <a href={href.dashboard()} aria-current={route.name === "dashboard" ? "page" : undefined}>
+              Dashboard
+            </a>
+            {session.user.role === "admin" ? (
+              <a href={href.admin()} aria-current={route.name === "admin" ? "page" : undefined}>
+                Admin
+              </a>
+            ) : null}
+          </nav>
+          <div className="topbar-right">
+            <span className="user" title={session.user.title || undefined}>
               <span className="sr-only">Signed in as </span>
-              {state.user.email}
+              <strong>{session.user.name}</strong>
+              <span className="user-role">{session.user.title || ROLE[session.user.role]}</span>
             </span>
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              disabled={signingOut}
-              onClick={async () => {
-                setSigningOut(true);
-                try {
-                  await signOut();
-                } finally {
-                  setSigningOut(false);
-                }
+              disabled={leaving}
+              onClick={() => {
+                setLeaving(true);
+                session.leave();
               }}
             >
-              {signingOut ? "Signing out…" : "Sign out"}
+              {session.mode === "demo" ? "Switch user" : leaving ? "Signing out…" : "Sign out"}
             </button>
-          </>
-        ) : null}
-      </div>
+          </div>
+        </>
+      ) : (
+        <span className="pill">{brand.tagline}</span>
+      )}
     </header>
-  );
-}
-
-function HealthPill({ api }: { api: ItemsApi }) {
-  const { health, check } = useHealth(api, true);
-  const label =
-    health.state === "checking" ? "Checking API…" : health.state === "ok" ? "API online" : "API unreachable";
-  return (
-    <button
-      type="button"
-      className={`pill pill-health is-${health.state}`}
-      onClick={() => void check()}
-      title={health.state === "down" ? `${health.message} Click to check again.` : "Click to check the API again"}
-      aria-live="polite"
-    >
-      <span className="dot" aria-hidden="true" />
-      {label}
-    </button>
   );
 }

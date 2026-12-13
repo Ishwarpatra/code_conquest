@@ -5,8 +5,12 @@ import type {
   APIGatewayProxyEventV2,
   APIGatewayProxyStructuredResultV2,
 } from "aws-lambda";
+import { S3Client } from "@aws-sdk/client-s3";
 import type { ItemRecord } from "./model";
 import { DynamoItemRepository, type ItemRepository } from "./repository";
+import { AUDIT_PATH, createAuditApi, type AuditApi } from "./audit/api";
+import { DynamoAuditStore } from "./audit/store";
+import { S3FileStorage } from "./audit/storage";
 
 const responseHeaders = {
   "content-type": "application/json; charset=utf-8",
@@ -57,7 +61,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function createHandler(
   repository: ItemRepository,
-  dependencies: { now?: () => Date; createId?: () => string } = {},
+  dependencies: { now?: () => Date; createId?: () => string; audit?: AuditApi } = {},
 ): (event: APIGatewayProxyEventV2) => Promise<APIGatewayProxyStructuredResultV2> {
   const now = dependencies.now ?? (() => new Date());
   const createId = dependencies.createId ?? randomUUID;
@@ -69,6 +73,10 @@ export function createHandler(
 
     if (method === "GET" && path === "/health") {
       return jsonResponse(200, { status: "ok" });
+    }
+
+    if (dependencies.audit && AUDIT_PATH.test(path)) {
+      return dependencies.audit.handle(event, method, path);
     }
 
     if (method === "GET" && path === "/items") {
@@ -121,7 +129,20 @@ export function createHandler(
 }
 
 const tableName = process.env.TABLE_NAME;
-const client = DynamoDBDocumentClient.from(new DynamoDBClient({}));
+const client = DynamoDBDocumentClient.from(new DynamoDBClient({}), {
+  marshallOptions: { removeUndefinedValues: true },
+});
 const repository = new DynamoItemRepository(client, tableName ?? "missing-table-name");
 
-export const handler = createHandler(repository);
+// The audit platform routes are enabled when the stack provides their resources.
+const audit =
+  process.env.AUDIT_TABLE_NAME && process.env.UPLOAD_BUCKET_NAME
+    ? createAuditApi({
+        store: new DynamoAuditStore(client, process.env.AUDIT_TABLE_NAME),
+        storage: new S3FileStorage(new S3Client({}), process.env.UPLOAD_BUCKET_NAME),
+        authMode: process.env.AUTH_MODE === "cognito" ? "cognito" : "demo",
+        maxUploadBytes: Number(process.env.MAX_UPLOAD_BYTES) || undefined,
+      })
+    : undefined;
+
+export const handler = createHandler(repository, { audit });

@@ -1,137 +1,162 @@
-import { checkTitle } from "../validation";
 import { ApiError, isAbortError } from "./errors";
-import { isItem, type HealthStatus, type Item, type ItemsApi } from "./types";
+import type {
+  FindingInput,
+  PlatformConfig,
+  Project,
+  ProjectSummary,
+  Ratings,
+  Report,
+  ReviewInput,
+  Stage,
+  UploadTicket,
+  UserProfile,
+} from "./types";
 
 export interface ApiClientOptions {
   /** CDK ApiUrl output, without a trailing slash. */
   baseUrl: string;
   /**
-   * Returns the current Cognito access token, or null when auth is disabled.
-   * Called before every request so refreshed tokens are always used.
+   * Identity headers for each request: `Authorization: Bearer <access token>`
+   * with Cognito, or `X-Demo-User` in demo mode. Called per request so
+   * refreshed tokens are always used.
    */
-  getAccessToken: () => Promise<string | null>;
-  /** When true, a request without a token fails locally instead of hitting the API. */
-  requireToken?: boolean;
+  getHeaders: () => Promise<Record<string, string>>;
   fetch?: typeof fetch;
   timeoutMs?: number;
 }
 
-interface RequestOptions {
-  body?: unknown;
-  signal?: AbortSignal | undefined;
-  expect: "json" | "empty";
-}
+type Body = Record<string, unknown> | undefined;
 
-export function createApiClient(options: ApiClientOptions): ItemsApi {
+export function createApiClient(options: ApiClientOptions) {
   const baseUrl = options.baseUrl.replace(/\/+$/, "");
-  const timeoutMs = options.timeoutMs ?? 15_000;
+  const timeoutMs = options.timeoutMs ?? 20_000;
   const doFetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
 
-  async function request(method: string, path: string, req: RequestOptions): Promise<unknown> {
-    const token = await options.getAccessToken();
-    if (options.requireToken && !token) throw new ApiError(0, "not_signed_in");
-
-    const headers: Record<string, string> = { Accept: "application/json" };
-    if (token) headers.Authorization = `Bearer ${token}`;
-    if (req.body !== undefined) headers["Content-Type"] = "application/json";
+  async function request<T>(method: string, path: string, body?: Body, signal?: AbortSignal, auth = true): Promise<T> {
+    const headers: Record<string, string> = { Accept: "application/json", ...(auth ? await options.getHeaders() : {}) };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
 
     const timeout = AbortSignal.timeout(timeoutMs);
-    const signal = req.signal ? AbortSignal.any([req.signal, timeout]) : timeout;
-
+    const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
     let response: Response;
     try {
-      // The caller may have cancelled while we were waiting for the token.
-      signal.throwIfAborted();
+      combined.throwIfAborted();
       response = await doFetch(`${baseUrl}${path}`, {
         method,
         headers,
-        body: req.body === undefined ? null : JSON.stringify(req.body),
-        signal,
-        // Cognito tokens travel in the Authorization header, never cookies.
+        body: body === undefined ? null : JSON.stringify(body),
+        signal: combined,
         credentials: "omit",
         cache: "no-store",
       });
     } catch (error) {
-      if (req.signal?.aborted) throw req.signal.reason ?? error;
+      if (signal?.aborted) throw signal.reason ?? error;
       if (timeout.aborted) throw new ApiError(0, "timeout");
       if (isAbortError(error)) throw error;
       throw new ApiError(0, "network_error");
     }
 
     // Read as text first: error bodies may be empty, HTML from a proxy, or JSON.
-    let text = "";
+    const text = await response.text().catch(() => "");
+    let data: unknown;
     try {
-      text = await response.text();
+      data = text.trim() ? JSON.parse(text) : undefined;
     } catch {
-      text = "";
+      data = undefined;
     }
-    const data = parseJson(text);
-
-    if (!response.ok) throw errorFromResponse(response.status, data);
-    if (req.expect === "empty") return undefined;
-    if (data === undefined) throw new ApiError(response.status, "invalid_response");
-    return data;
+    if (!response.ok) throw errorFrom(response.status, data);
+    if (data === undefined || typeof data !== "object" || data === null) throw new ApiError(response.status, "invalid_response");
+    return data as T;
   }
 
-  function itemPath(id: string): string {
-    if (typeof id !== "string" || id.length === 0) throw new ApiError(0, "invalid_id");
-    return `/items/${encodeURIComponent(id)}`;
-  }
-
-  function unwrapItem(data: unknown, status = 200): Item {
-    const item = (data as { item?: unknown } | null)?.item;
-    if (!isItem(item)) throw new ApiError(status, "invalid_response");
-    return item;
-  }
+  const enc = encodeURIComponent;
+  const projectOf = async (p: Promise<{ project?: Project }>) => {
+    const r = await p;
+    if (!r.project || typeof r.project.id !== "string") throw new ApiError(200, "invalid_response");
+    return r.project;
+  };
 
   return {
-    async health(signal) {
-      const data = await request("GET", "/health", { signal, expect: "json" });
-      if ((data as { status?: unknown }).status !== "ok") throw new ApiError(200, "invalid_response");
-      return data as HealthStatus;
-    },
+    config: (signal?: AbortSignal) => request<PlatformConfig>("GET", "/config", undefined, signal, false),
+    me: async (signal?: AbortSignal) => (await request<{ user: UserProfile }>("GET", "/me", undefined, signal)).user,
+    updateMe: async (input: { name: string; title?: string }) => (await request<{ user: UserProfile }>("PUT", "/me", input)).user,
+    users: async (signal?: AbortSignal) => (await request<{ users: UserProfile[] }>("GET", "/users", undefined, signal)).users,
+    updateUser: async (id: string, input: { role?: string; title?: string; stages?: Stage[] }) =>
+      (await request<{ user: UserProfile }>("PUT", `/users/${enc(id)}`, input)).user,
 
-    async listItems(signal) {
-      const data = await request("GET", "/items", { signal, expect: "json" });
-      const items = (data as { items?: unknown }).items;
-      if (!Array.isArray(items)) throw new ApiError(200, "invalid_response");
-      return items.filter(isItem);
+    listProjects: async (signal?: AbortSignal) => {
+      const r = await request<{ projects?: unknown }>("GET", "/projects", undefined, signal);
+      if (!Array.isArray(r.projects)) throw new ApiError(200, "invalid_response");
+      return r.projects as ProjectSummary[];
     },
-
-    async createItem(title, signal) {
-      const check = checkTitle(title);
-      if (!check.ok) throw new ApiError(0, "title_must_be_1_to_160_characters", check.message);
-      const data = await request("POST", "/items", { body: { title: check.value }, signal, expect: "json" });
-      return unwrapItem(data, 201);
-    },
-
-    async getItem(id, signal) {
-      const data = await request("GET", itemPath(id), { signal, expect: "json" });
-      return unwrapItem(data);
-    },
-
-    async deleteItem(id, signal) {
-      await request("DELETE", itemPath(id), { signal, expect: "empty" });
-    },
+    createProject: (input: { name: string; description: string; fileName: string; fileSize: number }) =>
+      request<{ project: Project; upload: UploadTicket }>("POST", "/projects", input),
+    getProject: (id: string, signal?: AbortSignal) => projectOf(request("GET", `/projects/${enc(id)}`, undefined, signal)),
+    newVersion: (id: string, input: { fileName: string; fileSize: number }) =>
+      request<{ project: Project; upload: UploadTicket }>("POST", `/projects/${enc(id)}/versions`, input),
+    answer: (id: string, answers: { questionId: string; answer: string }[]) =>
+      projectOf(request("POST", `/projects/${enc(id)}/answers`, { answers })),
+    review: (id: string, input: ReviewInput) => projectOf(request("POST", `/projects/${enc(id)}/reviews`, input as unknown as Body)),
+    addFinding: (id: string, input: FindingInput) => projectOf(request("POST", `/projects/${enc(id)}/findings`, input as unknown as Body)),
+    updateFinding: (id: string, findingId: string, input: { status: "open" | "dismissed"; reason?: string }) =>
+      projectOf(request("PATCH", `/projects/${enc(id)}/findings/${enc(findingId)}`, input)),
+    setAssignments: (id: string, input: Partial<Record<"1" | "2" | "3", string[]>>) =>
+      projectOf(request("PUT", `/projects/${enc(id)}/assignments`, input)),
+    report: async (id: string, signal?: AbortSignal) => (await request<{ report: Report }>("GET", `/projects/${enc(id)}/report`, undefined, signal)).report,
   };
 }
 
-function parseJson(text: string): unknown {
-  if (!text.trim()) return undefined;
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return undefined;
-  }
-}
+export type AuditApi = ReturnType<typeof createApiClient>;
 
-function errorFromResponse(status: number, data: unknown): ApiError {
+function errorFrom(status: number, data: unknown): ApiError {
   const body = (typeof data === "object" && data !== null ? data : {}) as Record<string, unknown>;
-  if (typeof body.error === "string" && body.error) return new ApiError(status, body.error);
-  // API Gateway's JWT authorizer answers 401 with {"message":"Unauthorized"}.
+  const message = typeof body.message === "string" && body.message ? body.message : undefined;
+  if (typeof body.error === "string" && body.error) return new ApiError(status, body.error, message);
   if (status === 401) return new ApiError(status, "unauthorized");
   if (status === 403) return new ApiError(status, "forbidden");
   if (status === 404) return new ApiError(status, "not_found");
+  if (status === 409) return new ApiError(status, "conflict");
   if (status === 429) return new ApiError(status, "too_many_requests");
   return new ApiError(status, `http_${status}`);
+}
+
+/**
+ * Sends the file straight to storage with the presigned form: every ticket
+ * field first, the file last (S3 requires that order). Uses XHR because
+ * fetch has no upload progress events.
+ */
+export function uploadFile(
+  ticket: UploadTicket,
+  file: File,
+  onProgress?: (fraction: number) => void,
+  xhrFactory: () => XMLHttpRequest = () => new XMLHttpRequest(),
+): Promise<void> {
+  if (file.size > ticket.maxBytes) return Promise.reject(new ApiError(0, "file_too_large"));
+  const form = new FormData();
+  for (const [k, v] of Object.entries(ticket.fields)) form.append(k, v);
+  form.append("file", file);
+  return new Promise((resolve, reject) => {
+    const xhr = xhrFactory();
+    xhr.open("POST", ticket.url);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress?.(1);
+        resolve();
+      } else {
+        const tooLarge = /EntityTooLarge|too large/i.test(xhr.responseText ?? "");
+        reject(new ApiError(xhr.status, tooLarge ? "file_too_large" : "upload_failed"));
+      }
+    };
+    xhr.onerror = () => reject(new ApiError(0, "network_error"));
+    xhr.ontimeout = () => reject(new ApiError(0, "timeout"));
+    xhr.timeout = 10 * 60_000;
+    xhr.send(form);
+  });
+}
+
+export function emptyRatings(): Ratings {
+  return { feasibility: 5, value: 5, validity: 5, privacy: 5, ethics: 5 };
 }

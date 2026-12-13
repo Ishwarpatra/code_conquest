@@ -1,200 +1,126 @@
 import { describe, expect, it, vi } from "vitest";
-import { createApiClient } from "../src/api/client";
+import { createApiClient, uploadFile } from "../src/api/client";
 import { ApiError } from "../src/api/errors";
-import { createFakeBackend } from "./fakeBackend";
 
 const BASE = "https://api.example.test";
+const project = { id: "p/1", name: "x" };
 
-function client(fetch: typeof globalThis.fetch, token: string | null = null, extra = {}) {
-  return createApiClient({ baseUrl: BASE, getAccessToken: async () => token, fetch, ...extra });
+function client(fetch: typeof globalThis.fetch, headers: Record<string, string> = {}) {
+  return createApiClient({ baseUrl: `${BASE}/`, getHeaders: async () => headers, fetch });
 }
+const reply = (status: number, body: string | null) => vi.fn<typeof fetch>(async () => new Response(body, { status }));
 
-function reply(status: number, body: string | null, headers: Record<string, string> = {}) {
-  return vi.fn<typeof fetch>(async () => new Response(body, { status, headers }));
-}
-
-async function caught(promise: Promise<unknown>): Promise<ApiError> {
+async function caught(p: Promise<unknown>): Promise<ApiError> {
   try {
-    await promise;
-  } catch (error) {
-    expect(error).toBeInstanceOf(ApiError);
-    return error as ApiError;
+    await p;
+  } catch (e) {
+    expect(e).toBeInstanceOf(ApiError);
+    return e as ApiError;
   }
-  throw new Error("expected the call to fail");
+  throw new Error("expected failure");
 }
 
-describe("API client: requests", () => {
-  it("runs the full contract against a contract-faithful backend", async () => {
-    const backend = createFakeBackend();
-    const api = client(backend.fetch);
-
-    await expect(api.health()).resolves.toEqual({ status: "ok" });
-    await expect(api.listItems()).resolves.toEqual([]);
-
-    const created = await api.createItem("  First  ");
-    expect(created).toMatchObject({ title: "First" });
-    expect(JSON.parse(backend.calls.at(-1)!.body!)).toEqual({ title: "First" });
-
-    await expect(api.getItem(created.id)).resolves.toEqual(created);
-    await expect(api.listItems()).resolves.toEqual([created]);
-    await expect(api.deleteItem(created.id)).resolves.toBeUndefined();
-    expect((await caught(api.getItem(created.id))).code).toBe("not_found");
+describe("API client", () => {
+  it("sends the identity headers on every call, and none on /config", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ project, user: {}, users: [], projects: [] }));
+    const api = client(fetch, { "X-Demo-User": "demo-legal" });
+    await api.me();
+    await api.listProjects();
+    await api.getProject("p/1");
+    await api.config();
+    const headers = fetch.mock.calls.map((c) => new Headers(c[1]!.headers).get("x-demo-user"));
+    expect(headers).toEqual(["demo-legal", "demo-legal", "demo-legal", null]);
   });
 
-  it("sends the access token on every request, including /health", async () => {
-    const backend = createFakeBackend({ requireAuth: true });
-    const api = client(backend.fetch, "token-abc");
-
-    await api.health();
-    const item = await api.createItem("x");
-    await api.listItems();
-    await api.getItem(item.id);
-    await api.deleteItem(item.id);
-
-    expect(backend.calls).toHaveLength(5);
-    for (const call of backend.calls) expect(call.authorization).toBe("Bearer token-abc");
+  it("sends a Cognito bearer token when given one", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ user: {} }));
+    await client(fetch, { Authorization: "Bearer abc" }).me();
+    expect(new Headers(fetch.mock.calls[0]![1]!.headers).get("authorization")).toBe("Bearer abc");
   });
 
-  it("sends no Authorization header when auth is disabled", async () => {
-    const backend = createFakeBackend();
-    await client(backend.fetch, null).listItems();
-    expect(backend.calls[0]!.authorization).toBeNull();
-  });
-
-  it("refuses to call the API without a token when a token is required", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>();
-    const error = await caught(client(fetch, null, { requireToken: true }).listItems());
-    expect(error.code).toBe("not_signed_in");
-    expect(error.isUnauthorized).toBe(true);
-    expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it("asks for the token on each request so refreshed tokens are used", async () => {
-    const backend = createFakeBackend({ requireAuth: true });
-    let token = "token-one";
-    const api = createApiClient({ baseUrl: BASE, getAccessToken: async () => token, fetch: backend.fetch });
-    await api.listItems();
-    token = "token-two";
-    await api.listItems();
-    expect(backend.calls.map((c) => c.authorization)).toEqual(["Bearer token-one", "Bearer token-two"]);
-  });
-
-  it("encodes item IDs in URLs", async () => {
-    const fetch = reply(204, null);
+  it("encodes IDs and uses the right method and body for each action", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ project }, { status: 201 }));
     const api = client(fetch);
-    await api.deleteItem("a/b c?#%");
-    expect(String(fetch.mock.calls[0]![0])).toBe(`${BASE}/items/a%2Fb%20c%3F%23%25`);
+    await api.review("a/b c", { stage: 1, decision: "pass" });
+    await api.updateFinding("a/b", "f 1", { status: "dismissed", reason: "n/a" });
+    await api.setAssignments("p", { "1": ["u"] });
+    const calls = fetch.mock.calls.map((c) => [c[1]!.method, String(c[0]), c[1]!.body]);
+    expect(calls).toEqual([
+      ["POST", `${BASE}/projects/a%2Fb%20c/reviews`, JSON.stringify({ stage: 1, decision: "pass" })],
+      ["PATCH", `${BASE}/projects/a%2Fb/findings/f%201`, JSON.stringify({ status: "dismissed", reason: "n/a" })],
+      ["PUT", `${BASE}/projects/p/assignments`, JSON.stringify({ "1": ["u"] })],
+    ]);
   });
 
-  it("joins a base URL with a trailing slash or a path prefix correctly", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ items: [] }));
-    await createApiClient({ baseUrl: "https://x.test/prod///", getAccessToken: async () => null, fetch }).listItems();
-    expect(String(fetch.mock.calls[0]![0])).toBe("https://x.test/prod/items");
+  it("keeps the API's error code and its explanation", async () => {
+    const e = await caught(client(reply(409, '{"error":"stage_not_open","message":"Stage 1 is open, not Stage 2."}')).review("p", { stage: 2, decision: "accept" }));
+    expect(e).toMatchObject({ status: 409, code: "stage_not_open", message: "Stage 1 is open, not Stage 2." });
   });
 
-  it("sends JSON with a content type only when there is a body", async () => {
-    const fetchSpy = vi.fn(createFakeBackend().fetch);
-    const api = client(fetchSpy);
-    await api.createItem("Hello");
-    await api.listItems();
-    const [post, get] = fetchSpy.mock.calls.map((call) => call[1]!);
-    expect(new Headers(post!.headers).get("content-type")).toBe("application/json");
-    expect(new Headers(get!.headers).get("content-type")).toBeNull();
-    expect(post!.credentials).toBe("omit");
+  it("handles bodies that aren't JSON, and API Gateway's 401", async () => {
+    expect(await caught(client(reply(502, "<html>bad gateway</html>")).listProjects())).toMatchObject({ code: "http_502" });
+    expect((await caught(client(reply(401, '{"message":"Unauthorized"}')).me())).isUnauthorized).toBe(true);
+    expect(await caught(client(reply(200, "nope")).me())).toMatchObject({ code: "invalid_response" });
+    expect(await caught(client(reply(200, '{"projects":"x"}')).listProjects())).toMatchObject({ code: "invalid_response" });
   });
 
-  it("validates titles locally before sending (1 to 160 characters after trimming)", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>();
-    const api = client(fetch);
-    expect((await caught(api.createItem("   "))).code).toBe("title_must_be_1_to_160_characters");
-    expect((await caught(api.createItem("x".repeat(161)))).code).toBe("title_must_be_1_to_160_characters");
-    expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it("rejects an empty item ID without calling the API", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>();
-    expect((await caught(client(fetch).getItem(""))).code).toBe("invalid_id");
-    expect(fetch).not.toHaveBeenCalled();
-  });
-});
-
-describe("API client: responses and errors", () => {
-  it("treats DELETE 204 with an empty body as success", async () => {
-    await expect(client(reply(204, null)).deleteItem("1")).resolves.toBeUndefined();
-  });
-
-  it("reads the error code from a JSON error body", async () => {
-    const error = await caught(
-      client(reply(400, '{"error":"title_must_be_1_to_160_characters"}')).createItem("ok"),
-    );
-    expect(error.status).toBe(400);
-    expect(error.code).toBe("title_must_be_1_to_160_characters");
-    expect(error.message).toMatch(/1 and 160/);
-  });
-
-  it("handles API Gateway's 401 body, which has no error code", async () => {
-    const error = await caught(client(reply(401, '{"message":"Unauthorized"}'), "t").listItems());
-    expect(error.code).toBe("unauthorized");
-    expect(error.isUnauthorized).toBe(true);
-  });
-
-  it("handles non-JSON error bodies (an HTML 502 page)", async () => {
-    const error = await caught(client(reply(502, "<html>Bad gateway</html>", { "content-type": "text/html" })).listItems());
-    expect(error.status).toBe(502);
-    expect(error.code).toBe("http_502");
-    expect(error.message).toMatch(/HTTP 502/);
-  });
-
-  it("handles empty error bodies", async () => {
-    const error = await caught(client(reply(500, "")).listItems());
-    expect(error).toMatchObject({ status: 500, code: "http_500" });
-    expect((await caught(client(reply(404, null)).getItem("x"))).isNotFound).toBe(true);
-    expect((await caught(client(reply(429, null)).listItems())).code).toBe("too_many_requests");
-  });
-
-  it("reports a network or CORS failure as network_error", async () => {
+  it("reports network and CORS failures plainly", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async () => {
       throw new TypeError("Failed to fetch");
     });
-    const error = await caught(client(fetch).health());
-    expect(error).toMatchObject({ status: 0, code: "network_error" });
-    expect(error.message).toMatch(/CORS/);
+    const e = await caught(client(fetch).config());
+    expect(e.code).toBe("network_error");
+    expect(e.message).toMatch(/CORS/);
+  });
+});
+
+class FakeXhr {
+  static last: FakeXhr;
+  method = "";
+  url = "";
+  body: FormData | null = null;
+  status = 0;
+  responseText = "";
+  timeout = 0;
+  upload: { onprogress: ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) | null } = { onprogress: null };
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  ontimeout: (() => void) | null = null;
+  constructor() {
+    FakeXhr.last = this;
+  }
+  open(method: string, url: string) {
+    this.method = method;
+    this.url = url;
+  }
+  send(body: FormData) {
+    this.body = body;
+  }
+}
+
+describe("direct upload", () => {
+  const ticket = { url: "https://bucket.s3.test/", fields: { key: "uploads/p/v1/a.ipynb", Policy: "x", "X-Amz-Signature": "y" }, maxBytes: 100, expiresAt: "" };
+  const make = () => new FakeXhr() as unknown as XMLHttpRequest;
+
+  it("posts the signed fields first and the file last, reporting progress", async () => {
+    const progress: number[] = [];
+    const pending = uploadFile(ticket, new File(["abc"], "a.ipynb"), (f) => progress.push(f), make);
+    const x = FakeXhr.last;
+    expect([x.method, x.url]).toEqual(["POST", "https://bucket.s3.test/"]);
+    expect([...x.body!.keys()]).toEqual(["key", "Policy", "X-Amz-Signature", "file"]);
+    x.upload.onprogress!({ lengthComputable: true, loaded: 1, total: 2 });
+    x.status = 204;
+    x.onload!();
+    await pending;
+    expect(progress).toEqual([0.5, 1]);
   });
 
-  it("rejects 2xx responses that don't match the contract", async () => {
-    expect((await caught(client(reply(200, "not json")).listItems())).code).toBe("invalid_response");
-    expect((await caught(client(reply(200, '{"items":"nope"}')).listItems())).code).toBe("invalid_response");
-    expect((await caught(client(reply(201, '{"item":{"id":1}}')).createItem("x"))).code).toBe("invalid_response");
-    expect((await caught(client(reply(200, '{"status":"down"}')).health())).code).toBe("invalid_response");
-  });
-
-  it("drops malformed entries from a list response", async () => {
-    const good = { id: "1", title: "t", createdAt: "a", updatedAt: "b" };
-    const items = await client(reply(200, JSON.stringify({ items: [good, { id: 2 }, null] }))).listItems();
-    expect(items).toEqual([good]);
-  });
-
-  it("passes caller aborts through as AbortError, not as an API error", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>(
-      (_input, init) =>
-        new Promise((_resolve, reject) => {
-          init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
-        }),
-    );
-    const controller = new AbortController();
-    const pending = client(fetch).listItems(controller.signal);
-    controller.abort();
-    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
-  });
-
-  it("times out slow requests", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>(
-      (_input, init) =>
-        new Promise((_resolve, reject) => {
-          init?.signal?.addEventListener("abort", () => reject(new DOMException("Timed out", "TimeoutError")));
-        }),
-    );
-    const error = await caught(client(fetch, null, { timeoutMs: 20 }).listItems());
-    expect(error.code).toBe("timeout");
+  it("refuses files over the limit before sending, and maps S3's size error", async () => {
+    await expect(uploadFile(ticket, new File([new Uint8Array(101)], "big.zip"), undefined, make)).rejects.toMatchObject({ code: "file_too_large" });
+    const pending = uploadFile(ticket, new File(["a"], "a.zip"), undefined, make);
+    FakeXhr.last.status = 400;
+    FakeXhr.last.responseText = "<Error><Code>EntityTooLarge</Code></Error>";
+    FakeXhr.last.onload!();
+    await expect(pending).rejects.toMatchObject({ code: "file_too_large" });
   });
 });

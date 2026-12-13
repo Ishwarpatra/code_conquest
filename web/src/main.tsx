@@ -8,6 +8,7 @@ import { disabledAuth, type AuthService } from "./auth/types";
 import { ConfigErrorScreen } from "./components/ConfigErrorScreen";
 import { ParticleField } from "./components/ParticleField";
 import { ConfigError, parseConfig, type AppConfig } from "./config";
+import { demoIdentity } from "./session/demoIdentity";
 
 const root = createRoot(document.getElementById("root")!);
 
@@ -35,8 +36,14 @@ async function start() {
 
   const api = createApiClient({
     baseUrl: config.apiBaseUrl,
-    getAccessToken: () => auth.getAccessToken(),
-    requireToken: auth.enabled,
+    getHeaders: async (): Promise<Record<string, string>> => {
+      if (auth.enabled) {
+        const token = await auth.getAccessToken();
+        return token ? { Authorization: `Bearer ${token}` } : {};
+      }
+      const demoUser = demoIdentity.get();
+      return demoUser ? { "X-Demo-User": demoUser } : {};
+    },
   });
 
   root.render(

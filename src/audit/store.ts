@@ -1,0 +1,150 @@
+import { ConditionalCheckFailedException } from "@aws-sdk/client-dynamodb";
+import { GetCommand, PutCommand, QueryCommand, type DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
+import { StaleWriteError } from "./errors";
+import type { Project, UserProfile } from "./model";
+
+export interface AuditStore {
+  getProject(id: string): Promise<Project | undefined>;
+  /** Writes only if the stored revision still equals `project.rev`; stores rev + 1. */
+  saveProject(project: Project): Promise<Project>;
+  listProjects(): Promise<Project[]>;
+  getUser(id: string): Promise<UserProfile | undefined>;
+  saveUser(user: UserProfile): Promise<void>;
+  listUsers(): Promise<UserProfile[]>;
+}
+
+/** Load, change, save; retries when another writer got there first. */
+export async function updateProject(
+  store: AuditStore,
+  id: string,
+  change: (project: Project) => Project | null,
+): Promise<Project | null> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const current = await store.getProject(id);
+    if (!current) return null;
+    const next = change(current);
+    if (!next) return null;
+    try {
+      return await store.saveProject(next);
+    } catch (error) {
+      if (!(error instanceof StaleWriteError) || attempt === 3) throw error;
+    }
+  }
+  return null;
+}
+
+export class MemoryAuditStore implements AuditStore {
+  private readonly projects = new Map<string, Project>();
+  private readonly users = new Map<string, UserProfile>();
+
+  async getProject(id: string) {
+    const p = this.projects.get(id);
+    return p ? structuredClone(p) : undefined;
+  }
+
+  async saveProject(project: Project) {
+    const stored = this.projects.get(project.id);
+    if ((stored?.rev ?? 0) !== project.rev || (!stored && project.rev !== 0)) throw new StaleWriteError();
+    const next = { ...structuredClone(project), rev: project.rev + 1 };
+    this.projects.set(project.id, next);
+    return structuredClone(next);
+  }
+
+  async listProjects() {
+    return [...this.projects.values()].map((p) => structuredClone(p));
+  }
+
+  async getUser(id: string) {
+    const u = this.users.get(id);
+    return u ? { ...u, stages: [...u.stages] } : undefined;
+  }
+
+  async saveUser(user: UserProfile) {
+    this.users.set(user.id, { ...user, stages: [...user.stages] });
+  }
+
+  async listUsers() {
+    return [...this.users.values()].map((u) => ({ ...u, stages: [...u.stages] }));
+  }
+}
+
+/**
+ * Single-table layout:
+ *   project: pk=PROJECT#<id>, sk=META,    gsi1pk=PROJECT, gsi1sk=<updatedAt>
+ *   user:    pk=USER#<id>,    sk=PROFILE, gsi1pk=USER,    gsi1sk=<name>
+ * Each project (with its findings, questions, reviews and audit log) is one
+ * item, so stage rules are enforced atomically with a revision check.
+ */
+export class DynamoAuditStore implements AuditStore {
+  constructor(
+    private readonly client: DynamoDBDocumentClient,
+    private readonly tableName: string,
+  ) {}
+
+  async getProject(id: string) {
+    const res = await this.client.send(new GetCommand({ TableName: this.tableName, Key: { pk: `PROJECT#${id}`, sk: "META" }, ConsistentRead: true }));
+    return res.Item ? strip<Project>(res.Item) : undefined;
+  }
+
+  async saveProject(project: Project) {
+    const next: Project = { ...project, rev: project.rev + 1 };
+    try {
+      await this.client.send(
+        new PutCommand({
+          TableName: this.tableName,
+          Item: { ...next, pk: `PROJECT#${project.id}`, sk: "META", gsi1pk: "PROJECT", gsi1sk: next.updatedAt },
+          ConditionExpression: project.rev === 0 ? "attribute_not_exists(pk)" : "#rev = :rev",
+          ...(project.rev === 0 ? {} : { ExpressionAttributeNames: { "#rev": "rev" }, ExpressionAttributeValues: { ":rev": project.rev } }),
+        }),
+      );
+    } catch (error) {
+      if (error instanceof ConditionalCheckFailedException) throw new StaleWriteError();
+      throw error;
+    }
+    return next;
+  }
+
+  async listProjects() {
+    return this.queryAll<Project>("PROJECT");
+  }
+
+  async getUser(id: string) {
+    const res = await this.client.send(new GetCommand({ TableName: this.tableName, Key: { pk: `USER#${id}`, sk: "PROFILE" } }));
+    return res.Item ? strip<UserProfile>(res.Item) : undefined;
+  }
+
+  async saveUser(user: UserProfile) {
+    await this.client.send(
+      new PutCommand({ TableName: this.tableName, Item: { ...user, pk: `USER#${user.id}`, sk: "PROFILE", gsi1pk: "USER", gsi1sk: user.name.toLowerCase() } }),
+    );
+  }
+
+  async listUsers() {
+    return this.queryAll<UserProfile>("USER");
+  }
+
+  private async queryAll<T>(kind: string): Promise<T[]> {
+    const out: T[] = [];
+    let start: Record<string, unknown> | undefined;
+    do {
+      const res = await this.client.send(
+        new QueryCommand({
+          TableName: this.tableName,
+          IndexName: "gsi1",
+          KeyConditionExpression: "gsi1pk = :k",
+          ExpressionAttributeValues: { ":k": kind },
+          ScanIndexForward: false,
+          ExclusiveStartKey: start,
+        }),
+      );
+      for (const item of res.Items ?? []) out.push(strip<T>(item));
+      start = res.LastEvaluatedKey;
+    } while (start && out.length < 2000);
+    return out;
+  }
+}
+
+function strip<T>(item: Record<string, unknown>): T {
+  const { pk: _pk, sk: _sk, gsi1pk: _a, gsi1sk: _b, ...rest } = item;
+  return rest as T;
+}

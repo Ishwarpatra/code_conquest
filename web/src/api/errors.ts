@@ -23,20 +23,29 @@ export class ApiError extends Error {
 }
 
 const KNOWN: Record<string, string> = {
-  title_must_be_1_to_160_characters: "Titles must be between 1 and 160 characters.",
+  not_found: "That doesn't exist, or you don't have access to it.",
   invalid_json: "The request was not valid JSON. This is a bug in the app; please report it.",
   payload_too_large: "That request is too large for the API.",
-  not_found: "That item doesn't exist, or it was already deleted.",
-  method_not_allowed: "The API doesn't allow that action on this route.",
+  method_not_allowed: "The API doesn't allow that action.",
   unauthorized: "Your session has expired or isn't valid. Sign in again.",
   not_signed_in: "Sign in to continue.",
-  forbidden: "The API refused this request.",
+  demo_user_required: "Pick a demo user to continue.",
+  unknown_demo_user: "That demo user no longer exists. Pick another.",
+  forbidden: "You don't have permission to do that.",
   too_many_requests: "The API is receiving too many requests. Wait a moment and try again.",
   network_error:
     "Couldn't reach the API. Check your connection and VITE_API_BASE_URL, and make sure the backend's CORS list includes this exact origin.",
   timeout: "The API took too long to respond. Try again.",
   invalid_response: "The API sent a response this app didn't expect.",
-  invalid_id: "That item ID is not valid.",
+  unsupported_file_type: "Upload a .zip, .tar.gz, .ipynb or source file.",
+  file_too_large: "That file is larger than the upload limit.",
+  upload_failed: "The file upload failed. Try again.",
+  stage_not_open: "That stage isn't open for this project.",
+  already_reviewed: "You've already recorded a decision for this stage.",
+  reason_required: "A rejection needs a written reason.",
+  answers_closed: "Answers are closed for this project.",
+  upload_not_allowed: "A new version can't be uploaded right now.",
+  conflict: "Someone else changed this project. Reload and try again.",
 };
 
 export function describeApiError(status: number, code: string): string {
@@ -51,7 +60,6 @@ export function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
 }
 
-/** Any thrown value as a user-readable message. */
 export function messageFrom(error: unknown): string {
   if (error instanceof ApiError) return error.message;
   if (error instanceof Error && error.message) return error.message;

@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { describeAuthError } from "../auth/errors";
-import { brand } from "../brand";
 import { checkCode, checkEmail, checkNewPassword, passwordRules } from "../validation";
 import { Notice } from "./ui";
 
@@ -117,15 +116,6 @@ export function AuthScreen({ notice }: { notice?: string | undefined }) {
   };
 
   return (
-    <div className="auth">
-      <div className="auth-copy">
-        <p className="eyebrow">{brand.tagline}</p>
-        <h1>Your {brand.itemPlural}, private to you.</h1>
-        <p className="lede">
-          Sign in with your email to see and manage your own {brand.itemPlural}. Each account only ever sees its own data.
-        </p>
-      </div>
-
       <div className="card auth-card">
         {mode !== "confirm" ? (
           <div className="seg" role="group" aria-label="Choose sign in or sign up">
@@ -267,6 +257,5 @@ export function AuthScreen({ notice }: { notice?: string | undefined }) {
           </div>
         ) : null}
       </div>
-    </div>
   );
 }

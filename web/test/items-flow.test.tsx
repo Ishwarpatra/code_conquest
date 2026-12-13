@@ -1,159 +1,182 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createApiClient } from "../src/api/client";
 import { App } from "../src/App";
 import { disabledAuth } from "../src/auth/types";
-import { createFakeBackend } from "./fakeBackend";
-
-function setup(seed: string[] = []) {
-  const backend = createFakeBackend();
-  backend.seed("public", seed);
-  const api = createApiClient({ baseUrl: "https://api.test", getAccessToken: disabledAuth.getAccessToken, fetch: backend.fetch });
-  const user = userEvent.setup();
-  render(<App api={api} auth={disabledAuth} />);
-  return { backend, user };
-}
-
-const list = () => screen.getByRole("region", { name: /^items/i });
+import { demoIdentity } from "../src/session/demoIdentity";
+import { createInMemoryAuditBackend, sampleFile } from "./auditTestBackend";
 
 beforeEach(() => {
+  demoIdentity.set(null);
   window.history.replaceState(null, "", "/");
 });
 
-describe("Items screen (auth disabled)", () => {
-  it("shows the shared-partition notice, a loading state, then the empty state", async () => {
-    setup();
-    expect(screen.getByText("Shared public demo")).toBeInTheDocument();
-    expect(screen.getByRole("list", { name: /loading items/i })).toBeInTheDocument();
-    expect(await screen.findByText("No items yet")).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: /api online/i })).toBeInTheDocument();
-  });
-
-  it("validates the title before calling the API", async () => {
-    const { backend, user } = setup();
-    await screen.findByText("No items yet");
-
-    await user.click(screen.getByRole("button", { name: "Add item" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Enter a title.");
-    expect(screen.getByLabelText("New item")).toHaveAttribute("aria-invalid", "true");
-
-    await user.type(screen.getByLabelText("New item"), "x".repeat(161));
-    await user.click(screen.getByRole("button", { name: "Add item" }));
-    expect(screen.getByRole("alert")).toHaveTextContent(/Remove 1 character/);
-
-    expect(backend.calls.filter((c) => c.method === "POST")).toHaveLength(0);
-  });
-
-  it("adds an item and announces success", async () => {
-    const { backend, user } = setup();
-    await screen.findByText("No items yet");
-
-    await user.type(screen.getByLabelText("New item"), "  Reconcile March GST  ");
-    await user.click(screen.getByRole("button", { name: "Add item" }));
-
-    expect(await within(list()).findByRole("link", { name: /Reconcile March GST/ })).toBeInTheDocument();
-    expect(screen.getByRole("status", { name: "" })).toHaveTextContent("Added “Reconcile March GST”.");
-    expect(screen.getByLabelText("New item")).toHaveValue("");
-    expect(backend.items()).toHaveLength(1);
-  });
-
-  it("shows the API's validation error when the server rejects a title", async () => {
-    const { backend, user } = setup();
-    await screen.findByText("No items yet");
-    backend.respondOnce("POST", "/items", () => Response.json({ error: "title_must_be_1_to_160_characters" }, { status: 400 }));
-
-    await user.type(screen.getByLabelText("New item"), "Fine locally");
-    await user.click(screen.getByRole("button", { name: "Add item" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Titles must be between 1 and 160 characters.");
-  });
-
-  it("opens an item, fetching its latest copy", async () => {
-    const { backend, user } = setup(["Alpha", "Beta"]);
-    await user.click(await screen.findByRole("link", { name: /Beta/ }));
-
-    const heading = await screen.findByRole("heading", { level: 2, name: "Beta" });
-    expect(heading).toHaveFocus();
-    expect(window.location.hash).toBe("#/items/id-2");
-    expect(backend.calls.some((c) => c.method === "GET" && c.url.endsWith("/items/id-2"))).toBe(true);
-    expect(screen.getByText("id-2")).toBeInTheDocument();
-
-    await user.keyboard("{Escape}");
-    expect(screen.queryByRole("heading", { level: 2, name: "Beta" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Beta/ })).toHaveFocus();
-  });
-
-  it("deletes an item only after confirmation", async () => {
-    const { backend, user } = setup(["Keep me", "Remove me"]);
-    await screen.findByRole("link", { name: /Remove me/ });
-
-    await user.click(screen.getByRole("button", { name: "Delete “Remove me”" }));
-    const confirm = screen.getByRole("group", { name: /confirm delete of “Remove me”/i });
-    expect(within(confirm).getByRole("button", { name: "Cancel" })).toHaveFocus();
-
-    await user.click(within(confirm).getByRole("button", { name: "Cancel" }));
-    expect(backend.items()).toHaveLength(2);
-
-    await user.click(screen.getByRole("button", { name: "Delete “Remove me”" }));
-    await user.click(within(screen.getByRole("group", { name: /confirm delete/i })).getByRole("button", { name: "Delete" }));
-
-    expect(await screen.findByText("Deleted “Remove me”.")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /Remove me/ })).not.toBeInTheDocument();
-    expect(backend.items().map((i) => i.title)).toEqual(["Keep me"]);
-  });
-
-  it("deletes from the detail view and closes it", async () => {
-    const { user } = setup(["Only one"]);
-    await user.click(await screen.findByRole("link", { name: /Only one/ }));
-    const detail = await screen.findByRole("region", { name: "Only one" });
-
-    await user.click(within(detail).getByRole("button", { name: "Delete" }));
-    await user.click(within(screen.getByRole("group", { name: /confirm delete/i })).getByRole("button", { name: "Delete" }));
-
-    expect(await screen.findByText("No items yet")).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Only one" })).not.toBeInTheDocument();
-    expect(window.location.hash).toBe("");
-  });
-
-  it("treats deleting an already-deleted item as done", async () => {
-    const { backend, user } = setup(["Ghost"]);
-    await screen.findByRole("link", { name: /Ghost/ });
-    backend.respondOnce("DELETE", /^\/items\//, () => Response.json({ error: "not_found" }, { status: 404 }));
-
-    await user.click(screen.getByRole("button", { name: "Delete “Ghost”" }));
-    await user.click(within(screen.getByRole("group", { name: /confirm delete/i })).getByRole("button", { name: "Delete" }));
-    expect(await screen.findByText("“Ghost” was already deleted.")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /Ghost/ })).not.toBeInTheDocument();
-  });
-
-  it("keeps the item and explains when a delete fails", async () => {
-    const { backend, user } = setup(["Sticky"]);
-    await screen.findByRole("link", { name: /Sticky/ });
-    backend.respondOnce("DELETE", /^\/items\//, () => new Response("<h1>oops</h1>", { status: 503 }));
-
-    await user.click(screen.getByRole("button", { name: "Delete “Sticky”" }));
-    await user.click(within(screen.getByRole("group", { name: /confirm delete/i })).getByRole("button", { name: "Delete" }));
-    expect(await screen.findByText(/Couldn't delete “Sticky”\. The API had a problem \(HTTP 503\)/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Sticky/ })).toBeInTheDocument();
-  });
-
-  it("shows a load error with a working retry", async () => {
-    const backend = createFakeBackend();
-    backend.respondOnce("GET", "/items", () => new Response(null, { status: 500 }));
-    backend.seed("public", ["Back again"]);
-    const api = createApiClient({ baseUrl: "https://api.test", getAccessToken: async () => null, fetch: backend.fetch });
-    const user = userEvent.setup();
+describe("CodeConquest project flows", () => {
+  async function setup({ applyAccept = true }: { applyAccept?: boolean } = {}) {
+    const backend = await createInMemoryAuditBackend();
+    vi.stubGlobal("XMLHttpRequest", backend.UploadXhr);
+    const api = createApiClient({
+      baseUrl: "https://api.test",
+      getHeaders: async (): Promise<Record<string, string>> => {
+        const id = demoIdentity.get();
+        return id ? { "X-Demo-User": id } : {};
+      },
+      fetch: backend.fetch,
+    });
+    const user = userEvent.setup({ applyAccept });
     render(<App api={api} auth={disabledAuth} />);
+    return { backend, user };
+  }
 
-    expect(await screen.findByText("Couldn't load your items")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("link", { name: /Back again/ })).toBeInTheDocument();
-    expect(screen.queryByText("Couldn't load your items")).not.toBeInTheDocument();
+  async function choose(user: ReturnType<typeof userEvent.setup>, name = "Asha Rao") {
+    const switchUser = screen.queryByRole("button", { name: "Switch user" });
+    if (switchUser) await user.click(switchUser);
+    await user.click(await screen.findByRole("button", { name: new RegExp(name) }));
+    await screen.findByRole("button", { name: "Switch user" });
+  }
+
+  async function fillProjectForm(user: ReturnType<typeof userEvent.setup>, name = "Credit limit scoring", fileName = "fixable-credit-scoring-v1.ipynb") {
+    await user.type(screen.getByLabelText("Project name"), name);
+    await user.type(screen.getByLabelText(/What does it do/), "Predicts repayment to set credit limits. Reported accuracy: 94%.");
+    await user.upload(screen.getByLabelText("Project files"), sampleFile(fileName));
+  }
+
+  async function createAnalysedProject(user: ReturnType<typeof userEvent.setup>, name = "Credit limit scoring") {
+    await fillProjectForm(user, name);
+    await user.click(screen.getByRole("button", { name: "Upload and analyse" }));
+    await screen.findByRole("heading", { level: 1, name }, { timeout: 5000 });
+    return window.location.hash;
+  }
+
+  it("offers demo roles and starts with an empty project list", async () => {
+    const { backend, user } = await setup();
+    expect(await screen.findByRole("heading", { name: "Choose a demo role" })).toBeInTheDocument();
+    expect(backend.calls.some((call) => call.path === "/projects")).toBe(false);
+
+    await choose(user);
+    expect(await screen.findByText("No projects yet. Submit your first one.")).toBeInTheDocument();
+    expect(screen.getByText("Demo mode")).toBeInTheDocument();
   });
 
-  it("shows a not-found state for a deep link to a missing item", async () => {
-    window.history.replaceState(null, "", "/#/items/does-not-exist");
-    setup(["Real"]);
-    expect(await screen.findByRole("heading", { name: "Item not found" })).toBeInTheDocument();
+  it("validates required project fields before making an API request", async () => {
+    const { backend, user } = await setup();
+    await choose(user);
+    await user.click(screen.getByRole("button", { name: "Upload and analyse" }));
+
+    expect(screen.getByText("Give the project a name.")).toBeInTheDocument();
+    expect(screen.getByText(/at least a sentence/)).toBeInTheDocument();
+    expect(screen.getByText("Choose a file to upload.")).toBeInTheDocument();
+    expect(backend.calls.filter((call) => call.method === "POST" && call.path === "/projects")).toHaveLength(0);
+  });
+
+  it("rejects an unsupported file before creating a project", async () => {
+    const { backend, user } = await setup({ applyAccept: false });
+    await choose(user);
+    await user.type(screen.getByLabelText("Project name"), "Unsupported upload");
+    await user.type(screen.getByLabelText(/What does it do/), "This is a long enough project description.");
+    await user.upload(screen.getByLabelText("Project files"), new File(["bad"], "model.exe"));
+    await user.click(screen.getByRole("button", { name: "Upload and analyse" }));
+
+    expect(screen.getByText(/Upload a \.zip, \.tar\.gz, \.ipynb or a single source file/)).toBeInTheDocument();
+    expect(backend.calls.filter((call) => call.method === "POST" && call.path === "/projects")).toHaveLength(0);
+  });
+
+  it("shows the API's conflict message when project creation fails", async () => {
+    const { backend, user } = await setup();
+    backend.respondOnce("POST", "/projects", () => Response.json({ error: "conflict" }, { status: 409 }));
+    await choose(user);
+    await fillProjectForm(user, "Conflict project");
+    await user.click(screen.getByRole("button", { name: "Upload and analyse" }));
+
+    expect(await screen.findByText("Someone else changed this project. Reload and try again.")).toBeInTheDocument();
+  });
+
+  it("analyses an uploaded notebook and shows the training-data finding", async () => {
+    const { user } = await setup();
+    await choose(user);
+    await createAnalysedProject(user);
+
+    expect(await screen.findByText("Accuracy is reported on the training data only")).toBeInTheDocument();
+    expect(screen.getByText(/The AI Judge has 3 questions for you/)).toBeInTheDocument();
+  });
+
+  it("keeps each demo team's projects separate", async () => {
+    const { user } = await setup();
+    await choose(user);
+    await createAnalysedProject(user, "Asha's project");
+
+    await choose(user, "Vikram Shah");
+    expect(await screen.findByText("No projects yet. Submit your first one.")).toBeInTheDocument();
+    expect(screen.queryByText("Asha's project")).not.toBeInTheDocument();
+  });
+
+  it("requires at least one answer before submitting to the AI Judge", async () => {
+    const { user } = await setup();
+    await choose(user);
+    const projectHash = await createAnalysedProject(user);
+    await user.click(await screen.findByRole("link", { name: /AI Judge/ }));
+
+    await user.click(screen.getByRole("button", { name: "Submit answers" }));
+    expect(screen.getByText("Answer at least one question.")).toBeInTheDocument();
+
+    await user.type(screen.getAllByLabelText("Your answer")[0]!, "We will report hold-out accuracy.");
+    await user.click(screen.getByRole("button", { name: "Submit answers" }));
+    expect(await screen.findByText("Answers saved. 2 still open.")).toBeInTheDocument();
+    expect(window.location.hash).toContain(projectHash.split("/")[2]!);
+  });
+
+  it("requires a reason before a reviewer dismisses a finding", async () => {
+    const { user } = await setup();
+    await choose(user);
+    const projectHash = await createAnalysedProject(user);
+
+    await choose(user, "Meera Iyer");
+    await act(async () => {
+      window.location.hash = projectHash;
+    });
+    expect(await screen.findByText("Accuracy is reported on the training data only")).toBeInTheDocument();
+    const finding = screen.getByText("Accuracy is reported on the training data only").closest("li");
+    expect(finding).not.toBeNull();
+    await user.click(within(finding!).getByRole("button", { name: "Dismiss…" }));
+    await user.click(within(finding!).getByRole("button", { name: "Dismiss" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Say why this finding doesn't apply.");
+
+    await user.type(screen.getByPlaceholderText("Why doesn't this apply?"), "Validated on a separate hold-out set.");
+    await user.click(within(finding!).getByRole("button", { name: "Dismiss" }));
+    expect(await screen.findByText(/Dismissed by Meera Iyer: Validated on a separate hold-out set/)).toBeInTheDocument();
+  });
+
+  it("retries a failed project-list request", async () => {
+    const { backend, user } = await setup();
+    backend.respondOnce("GET", "/projects", () => Response.json({ error: "http_503" }, { status: 503 }));
+    await choose(user);
+
+    expect(await screen.findByText("Couldn't load projects")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("No projects yet. Submit your first one.")).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't load projects")).not.toBeInTheDocument();
+  });
+
+  it("shows a not-found state for a deep link to a missing project", async () => {
+    const { user } = await setup();
+    await choose(user);
+    await act(async () => {
+      window.location.hash = "#/projects/does-not-exist/insights";
+    });
+    expect(await screen.findByText("Project not found")).toBeInTheDocument();
+  });
+
+  it("keeps unanswered questions visible when an answer request fails", async () => {
+    const { backend, user } = await setup();
+    await choose(user);
+    await createAnalysedProject(user);
+    await user.click(await screen.findByRole("link", { name: /AI Judge/ }));
+    await user.type(screen.getAllByLabelText("Your answer")[0]!, "We will report hold-out accuracy.");
+    backend.respondOnce("POST", /^\/projects\/[^/]+\/answers$/, () => Response.json({ error: "http_503" }, { status: 503 }));
+
+    await user.click(screen.getByRole("button", { name: "Submit answers" }));
+    expect(await screen.findByText(/The API had a problem \(HTTP 503\)/)).toBeInTheDocument();
+    expect(screen.getAllByLabelText("Your answer")).toHaveLength(3);
   });
 });
