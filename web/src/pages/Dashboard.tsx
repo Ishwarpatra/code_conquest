@@ -7,38 +7,32 @@ import { timeAgo } from "../format";
 import { useLoad } from "../hooks/useLoad";
 import { href } from "../router";
 import { useSession } from "../session/Session";
+import { aiWorking, tabForStatus } from "../status";
 
 export function Dashboard() {
   const { api, user } = useSession();
   const load = useCallback((signal: AbortSignal) => api.listProjects(signal), [api]);
-  const projects = useLoad(load, (list) => list.some((p) => p.status === "analysing" || p.status === "awaiting_upload"), 3000);
+  const projects = useLoad(load, (list) => list.some((p) => p.status === "analysing" || p.status === "awaiting_upload" || aiWorking(p.status)), 3000);
   const list = projects.data ?? [];
 
   const intro =
     user.role === "team"
-      ? { title: "Your projects", lede: "Upload a project to get AI Insights and fixes first, then take it through three mentor stages. Once it is signed off you can share a verified evidence page." }
+      ? { title: "Your projects", lede: "Upload a project to get AI Insights and fixes first. Then the AI Judge and the AI Council take it through." }
       : user.role === "reviewer"
-        ? { title: "Review queue", lede: "Projects waiting for your decision come first. Every assigned mentor must decide before a project moves on." }
-        : { title: "All projects", lede: "Track every project and assign reviewers. Manage roles from the Admin page." };
+        ? { title: "Review queue", lede: "Projects waiting for a human review come first. Accept the AI result or send it back with a reason; you can also add or dismiss findings." }
+        : { title: "All projects", lede: "Track every project. Manage roles from the Admin page." };
 
   const mine = list.filter((p) => p.awaitingMe);
   const rest = list.filter((p) => !p.awaitingMe);
 
   const listPanel = (
     <div className="col-main">
-      {user.role !== "team" ? (
-        <ProjectList
-          title="Waiting for your decision"
-          projects={mine}
-          state={projects}
-          empty="Nothing is waiting for you right now."
-        />
-      ) : null}
+      {mine.length > 0 ? <ProjectList title="Waiting for you" projects={mine} state={projects} empty="" /> : null}
       <ProjectList
-        title={user.role === "team" ? "Projects" : "Everything else"}
-        projects={user.role === "team" ? list : rest}
+        title={mine.length > 0 ? "Everything else" : "Projects"}
+        projects={rest}
         state={projects}
-        empty={user.role === "team" ? "No projects yet. Submit your first one." : "No other projects."}
+        empty={user.role === "team" ? "No projects yet. Submit your first one." : "No projects yet."}
         showOwner={user.role !== "team"}
       />
     </div>
@@ -111,7 +105,7 @@ function ProjectList({
           {projects.map((p) => (
             <li key={p.id} className="row">
               <span className="tri" aria-hidden="true" />
-              <a className="row-open" href={href.project(p.id, p.awaitingMe ? "review" : "insights")}>
+              <a className="row-open" href={href.project(p.id, tabForStatus(p.status))}>
                 <span className="row-title">{p.name}</span>
                 <span className="row-meta">
                   {showOwner ? `${p.ownerName} · ` : ""}v{p.version} · updated {timeAgo(p.updatedAt)}
@@ -124,7 +118,7 @@ function ProjectList({
                 ) : null}
               </a>
               <span className="row-side">
-                {p.score ? <BandPill band={p.score.band} total={p.score.total} /> : <StatusPill status={p.status} />}
+                {p.score && p.status !== "awaiting_human" ? <BandPill band={p.score.band} total={p.score.total} /> : <StatusPill status={p.status} />}
               </span>
             </li>
           ))}
