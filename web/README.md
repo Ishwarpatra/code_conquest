@@ -35,7 +35,7 @@ Read at build time and **bundled into public JavaScript**: only public identifie
 | Variable | Required | Value |
 | --- | --- | --- |
 | `VITE_API_BASE_URL` | Always | `http://localhost:3000` locally, or the CDK `ApiUrl` output |
-| `VITE_AUTH_ENABLED` | Always | `true` if the stack was deployed with `-c enableCognitoAuth=true`; otherwise `false` (demo mode) |
+| `VITE_AUTH_ENABLED` | Always | `true` for the CDK default (Cognito); `false` only if the stack was explicitly deployed with `-c enableCognitoAuth=false` for a demo |
 | `VITE_COGNITO_USER_POOL_ID` | When auth is on | CDK `CognitoUserPoolId` |
 | `VITE_COGNITO_APP_CLIENT_ID` | When auth is on | CDK `CognitoAppClientId` |
 | `VITE_AWS_REGION` | When auth is on | The stack's Region; must match the user pool ID prefix |
