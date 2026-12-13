@@ -5,6 +5,8 @@ React + TypeScript + Vite frontend for the codeconquest AI project audit platfor
 ## Screens
 
 - **Landing**: what the platform does, and sign-in: a demo role picker, or Cognito sign-up, email confirmation and sign-in.
+- **Landing page** (signed out): a product page with the hero, how it works, a looping AI Judge scene, a looping AI Council scene (members talk, question the team, vote with triangles, and the score gauge fills), roles, a Demo section (a scripted tour, plus quick-start roles in demo mode), a short FAQ and a footer. The header has small **Demo** and **Sign in** buttons. Scenes only animate while on screen, and all motion stops with `prefers-reduced-motion`. Code is in `src/landing/`.
+- **Sign in** (`#/signin`): its own page. Email and password with create account and confirm code in Cognito mode, or the demo role picker in demo mode.
 - **Dashboard**: project teams see their projects and an upload box; reviewers and admins see everything. Projects waiting for you come first.
 - **Project**: a progress tracker (Upload → AI Insights → AI Judge → AI Council → Score) and four tabs:
   - **AI Insights**: live analysis progress, then the summary, files analysed or skipped, and findings with severity, evidence and suggested fix. **Help me fix this** on a finding shows a short code edit (never applied). The owner is asked whether to continue to the AI Judge. Reviewers can dismiss findings (with a reason) or add their own.

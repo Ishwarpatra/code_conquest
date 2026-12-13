@@ -154,6 +154,7 @@ describe("Cognito auth flows", () => {
     const user = userEvent.setup();
     render(<App api={api} auth={auth.service} />);
 
+    await user.click((await screen.findAllByRole("link", { name: "Sign in" }))[0]!);
     await screen.findByRole("heading", { name: "Sign in" });
     await user.type(screen.getByLabelText("Email"), "sam@example.com");
     await user.type(screen.getByLabelText("Password", { selector: "input" }), "Passw0rd1");

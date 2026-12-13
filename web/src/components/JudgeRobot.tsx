@@ -24,12 +24,15 @@ export const WORK_STEPS: { mood: JudgeMood; text: string }[] = [
 export function JudgeScene({
   mood,
   say,
+  thought,
   working = false,
   caption,
 }: {
   mood: JudgeMood;
   /** What the judge says out loud, in a speech bubble. */
   say?: ReactNode;
+  /** A thinking bubble ("…", "hmm") for scripted scenes, shown when nothing is said out loud. */
+  thought?: string;
   /** When true the judge cycles through typing, searching and thinking by itself. */
   working?: boolean;
   caption?: string;
@@ -37,15 +40,15 @@ export function JudgeScene({
   const step = useCycle(WORK_STEPS.length, 2600, working);
   const current = working ? WORK_STEPS[step]! : null;
   const m: JudgeMood = current ? current.mood : mood;
-  const bubble = say ?? current?.text;
-  const thinking = !say && Boolean(current) && (m === "thinking" || m === "typing" || m === "searching");
+  const bubble = say ?? thought ?? current?.text;
+  const thinking = !say && (Boolean(thought) || (Boolean(current) && (m === "thinking" || m === "typing" || m === "searching")));
 
   return (
     <figure className={`judge-scene mood-${m}`} data-mood={m}>
       <div className="judge-stage">
         <div className="bubble-slot">
           {bubble ? (
-            <div className={`bubble ${thinking ? "bubble-think" : "bubble-say"}`} key={thinking ? `t${step}` : String(say)} aria-hidden={thinking ? true : undefined}>
+            <div className={`bubble ${thinking ? "bubble-think" : "bubble-say"}`} key={thinking ? `t${step}${thought ?? ""}` : String(say)} aria-hidden={thinking ? true : undefined}>
               {bubble}
               {thinking && bubble !== "…" ? <span className="bubble-dots" aria-hidden="true"><i /><i /><i /></span> : null}
             </div>

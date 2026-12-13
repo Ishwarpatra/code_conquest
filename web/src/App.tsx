@@ -5,13 +5,14 @@ import type { PlatformConfig, UserProfile } from "./api/types";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
 import type { AuthService } from "./auth/types";
 import { Header } from "./components/Header";
-import { Landing } from "./components/Landing";
 import { ProfileSetup } from "./components/ProfileSetup";
 import { Notice, Spinner } from "./components/ui";
 import { AdminPage } from "./pages/AdminPage";
 import { Dashboard } from "./pages/Dashboard";
 import { ProjectPage } from "./pages/ProjectPage";
-import { useRoute } from "./router";
+import { LandingPage } from "./landing/LandingPage";
+import { SignInPage } from "./landing/SignInPage";
+import { navigate, useRoute } from "./router";
 import { demoIdentity } from "./session/demoIdentity";
 import { SessionProvider, useSession, type SessionValue } from "./session/Session";
 
@@ -53,7 +54,8 @@ function Root({ api }: { api: AuditApi }) {
     demoIdentity.set(id);
     setDemoId(id);
     setNotice(message);
-    if (window.location.hash) window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    if (id === null) window.location.hash = "#/signin";
+    else if (window.location.hash) window.history.replaceState(null, "", window.location.pathname + window.location.search);
   }, []);
 
   const signOut = auth.signOut;
@@ -109,26 +111,42 @@ function Root({ api }: { api: AuditApi }) {
     ) : null;
 
   if (mode === "demo" && !demoId) {
-    return (
-      <Frame>
-        {mismatch}
-        <Landing mode="demo" config={config} onPickDemo={(id) => chooseDemo(id)} notice={notice} />
-      </Frame>
-    );
+    return <SignedOut mode="demo" config={config} onPickDemo={(id) => chooseDemo(id)} notice={notice} mismatch={mismatch} />;
   }
   if (mode === "cognito" && auth.state.status !== "signedIn") {
     const n = auth.state.status === "signedOut" ? auth.state.notice : undefined;
-    return (
-      <Frame>
-        {mismatch}
-        <Landing mode="cognito" config={config} notice={n} />
-      </Frame>
-    );
+    return <SignedOut mode="cognito" config={config} notice={n} mismatch={mismatch} />;
   }
 
   const identityKey = mode === "demo" ? demoId! : auth.state.status === "signedIn" ? auth.state.user.id : "";
   // Keyed by identity: switching users drops all state from the previous one.
   return <SessionGate key={identityKey} api={api} config={config} mode={mode} leave={leave} mismatch={mismatch} />;
+}
+
+/** The public side: the landing page, and the sign-in page at #/signin. A notice (such as "session ended") goes straight to sign-in. */
+function SignedOut({
+  mode,
+  config,
+  onPickDemo,
+  notice,
+  mismatch,
+}: {
+  mode: "demo" | "cognito";
+  config: PlatformConfig;
+  onPickDemo?: (id: string) => void;
+  notice?: string | undefined;
+  mismatch: React.ReactNode;
+}) {
+  const route = useRoute();
+  useEffect(() => {
+    if (notice) navigate("#/signin");
+  }, [notice]);
+  const pick = onPickDemo ? { onPickDemo } : {};
+  return route.name === "signin" ? (
+    <SignInPage mode={mode} config={config} notice={notice} mismatch={mismatch} {...pick} />
+  ) : (
+    <LandingPage mode={mode} config={config} mismatch={mismatch} {...pick} />
+  );
 }
 
 function SessionGate({

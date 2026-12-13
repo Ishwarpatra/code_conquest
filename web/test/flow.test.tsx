@@ -50,6 +50,9 @@ describe("codeconquest flows against the real backend", () => {
 
   it("runs the demo: upload → AI Insights and fix help → judge rejects → new version → judge approves → council → score", async () => {
     const { user } = await setup();
+    // The public landing page comes first; Sign in leads to the role picker.
+    expect(await screen.findByRole("heading", { level: 1, name: "Ship AI that has been checked." })).toBeInTheDocument();
+    await user.click(screen.getAllByRole("link", { name: "Sign in" })[0]!);
     expect(await screen.findByRole("heading", { name: "Choose a demo role" })).toBeInTheDocument();
 
     await become(user, "Asha Rao");

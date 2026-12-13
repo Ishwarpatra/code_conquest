@@ -51,6 +51,7 @@ describe("CodeConquest project flows", () => {
 
   it("offers demo roles and starts with an empty project list", async () => {
     const { backend, user } = await setup();
+    await user.click((await screen.findAllByRole("link", { name: "Sign in" }))[0]!);
     expect(await screen.findByRole("heading", { name: "Choose a demo role" })).toBeInTheDocument();
     expect(backend.calls.some((call) => call.path === "/projects")).toBe(false);
 
