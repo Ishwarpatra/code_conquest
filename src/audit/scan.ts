@@ -52,6 +52,16 @@ function locate(file: TextFile, index: number): string {
   return `line ${lineOf(file.text, index)}`;
 }
 
+/** Masks secrets and personal data in free text, using the same rules as the scan. Used before anything becomes public. */
+export function maskSensitive(value: string): string {
+  let out = value;
+  for (const rule of RULES) {
+    rule.pattern.lastIndex = 0;
+    out = out.replace(rule.pattern, rule.mask);
+  }
+  return out;
+}
+
 export function scanFiles(input: TextFile[]): ScanResult {
   const counts: Record<string, number> = {};
   const findings: ScanResult["findings"] = [];

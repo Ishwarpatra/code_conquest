@@ -6,9 +6,10 @@ import { fullDate } from "../../format";
 import { useLoad } from "../../hooks/useLoad";
 import { useSession } from "../../session/Session";
 import { CATEGORY, SEVERITY_ORDER } from "../../status";
+import { ShareCard } from "./ShareCard";
 
-export function ReportTab({ project }: { project: Project }) {
-  const { api } = useSession();
+export function ReportTab({ project, onChange }: { project: Project; onChange: (p: Project) => void }) {
+  const { api, user } = useSession();
   // Reload when the project changes so the report is never stale.
   const load = useCallback((signal: AbortSignal) => api.report(project.id, signal), [api, project.id, project.updatedAt]);
   const state = useLoad(load);
@@ -29,6 +30,8 @@ export function ReportTab({ project }: { project: Project }) {
         </div>
         <button type="button" className="btn btn-ghost btn-sm no-print" onClick={() => window.print()}>Print or save as PDF</button>
       </div>
+
+      {project.ownerId === user.id && project.status === "scored" ? <ShareCard project={project} onChange={onChange} /> : null}
 
       <section className="card score-card" aria-labelledby="score-h">
         <h3 id="score-h" className="card-title">Approval score</h3>

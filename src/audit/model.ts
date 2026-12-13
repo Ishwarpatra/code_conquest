@@ -136,6 +136,16 @@ export interface UploadedFile {
   key: string;
   name: string;
   size: number;
+  /** SHA-256 of the uploaded bytes, recorded by the pipeline so a shared evidence page can be checked against the real file. */
+  sha256?: string;
+}
+
+/** An opt-in public evidence link. Valid only for the version that was signed off. */
+export interface Share {
+  /** `<projectId>.<secret>`; the secret is the unguessable part. */
+  token: string;
+  version: number;
+  sharedAt: string;
 }
 
 export interface Project {
@@ -158,6 +168,8 @@ export interface Project {
   questions: JudgeQuestion[];
   reviews: Review[];
   score?: ScoreResult;
+  /** Present only while the student has switched on their public evidence page. */
+  share?: Share;
   failure?: string;
   audit: AuditEvent[];
   createdAt: string;

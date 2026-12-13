@@ -6,9 +6,19 @@ export const TABS: Tab[] = ["insights", "judge", "review", "report"];
 export type Route =
   | { name: "dashboard" }
   | { name: "admin" }
+  | { name: "evidence"; token: string }
   | { name: "project"; id: string; tab: Tab };
 
 export function parseRoute(hash: string): Route {
+  // Public, sign-in-free page for a signed-off project. The token is the secret in the link.
+  const ev = /^#\/evidence\/([^/]+)\/?$/.exec(hash);
+  if (ev?.[1]) {
+    try {
+      return { name: "evidence", token: decodeURIComponent(ev[1]) };
+    } catch {
+      return { name: "dashboard" };
+    }
+  }
   const m = /^#\/projects\/([^/]+)(?:\/([a-z]+))?\/?$/.exec(hash);
   if (m?.[1]) {
     let id = "";
@@ -27,6 +37,7 @@ export function parseRoute(hash: string): Route {
 export const href = {
   dashboard: () => "#/",
   admin: () => "#/admin",
+  evidence: (token: string) => `#/evidence/${encodeURIComponent(token)}`,
   project: (id: string, tab: Tab = "insights") => `#/projects/${encodeURIComponent(id)}/${tab}`,
 };
 

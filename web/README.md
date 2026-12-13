@@ -1,6 +1,6 @@
 # codeconquest web app
 
-React + TypeScript + Vite frontend for the codeconquest AI project audit platform, in the Nodal visual language (dark violet ground, purple/teal/amber accents, Inter Tight, triangle motif). It talks only to the API described in [`../docs/frontend-contract.md`](../docs/frontend-contract.md).
+React + TypeScript + Vite frontend for codeconquest (verified proof of work for students), in the Nodal visual language (dark violet ground, purple/teal/amber accents, Inter Tight, triangle motif). It talks only to the API described in [`../docs/frontend-contract.md`](../docs/frontend-contract.md).
 
 ## Screens
 

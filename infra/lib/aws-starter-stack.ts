@@ -4,6 +4,8 @@ import { Construct } from "constructs";
 import * as apigwv2 from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import { HttpUserPoolAuthorizer } from "aws-cdk-lib/aws-apigatewayv2-authorizers";
+import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
+import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
 import * as cognito from "aws-cdk-lib/aws-cognito";
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as lambda from "aws-cdk-lib/aws-lambda";
@@ -27,6 +29,11 @@ export interface AwsStarterStackProps extends cdk.StackProps {
   /** Uploaded files and working data are deleted after this many days. */
   uploadRetentionDays?: number;
   maxUploadMb?: number;
+  /**
+   * Host the React app on a private S3 bucket behind CloudFront (default true).
+   * The CloudFront address is added to the API and upload-bucket CORS allowlists automatically.
+   */
+  enableWebHosting?: boolean;
 }
 
 export class AwsStarterStack extends cdk.Stack {
@@ -42,6 +49,45 @@ export class AwsStarterStack extends cdk.Stack {
       ...(props.billingMode === "provisioned" ? { readCapacity: 1, writeCapacity: 1 } : {}),
       removalPolicy: cdk.RemovalPolicy.RETAIN,
     });
+
+    // ---- Frontend hosting: private S3 bucket served only through CloudFront ----
+    // Static files are public by design (they are the web app), but the bucket itself stays
+    // private: CloudFront reaches it with an origin access control, and HTTP is redirected to HTTPS.
+    let webBucket: s3.Bucket | undefined;
+    let webDistribution: cloudfront.Distribution | undefined;
+    if (props.enableWebHosting !== false) {
+      webBucket = new s3.Bucket(this, "WebBucket", {
+        blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+        encryption: s3.BucketEncryption.S3_MANAGED,
+        enforceSSL: true,
+        // Rebuilt from web/dist at any time, so it is safe to remove with the stack.
+        removalPolicy: cdk.RemovalPolicy.DESTROY,
+        autoDeleteObjects: true,
+      });
+      webDistribution = new cloudfront.Distribution(this, "WebDistribution", {
+        comment: "codeconquest web app",
+        defaultRootObject: "index.html",
+        // Cheapest price class (North America and Europe edges); fine for a demo and keeps cost low.
+        priceClass: cloudfront.PriceClass.PRICE_CLASS_100,
+        minimumProtocolVersion: cloudfront.SecurityPolicyProtocol.TLS_V1_2_2021,
+        defaultBehavior: {
+          origin: origins.S3BucketOrigin.withOriginAccessControl(webBucket),
+          viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+          allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD,
+          compress: true,
+          responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
+        },
+        // With a private origin S3 answers 403 for a missing key; show the app instead of an XML error.
+        errorResponses: [
+          { httpStatus: 403, responseHttpStatus: 200, responsePagePath: "/index.html", ttl: cdk.Duration.seconds(10) },
+          { httpStatus: 404, responseHttpStatus: 200, responsePagePath: "/index.html", ttl: cdk.Duration.seconds(10) },
+        ],
+      });
+    }
+    // The site's own address is always allowed to call the API and upload to the bucket.
+    const corsOrigins = webDistribution
+      ? [...new Set([...props.corsOrigins, `https://${webDistribution.distributionDomainName}`])]
+      : props.corsOrigins;
 
     const analyzer = props.analyzer ?? "bedrock";
     const bedrockModelId = props.bedrockModelId ?? "global.anthropic.claude-haiku-5-5";
@@ -72,7 +118,7 @@ export class AwsStarterStack extends cdk.Stack {
       removalPolicy: cdk.RemovalPolicy.RETAIN,
       cors: [
         {
-          allowedOrigins: props.corsOrigins,
+          allowedOrigins: corsOrigins,
           allowedMethods: [s3.HttpMethods.POST],
           allowedHeaders: ["*"],
           maxAge: 3600,
@@ -235,7 +281,7 @@ export class AwsStarterStack extends cdk.Stack {
       apiName: "aws-serverless-starter-api",
       description: "Example HTTP API for a reusable AWS starter project",
       corsPreflight: {
-        allowOrigins: props.corsOrigins,
+        allowOrigins: corsOrigins,
         allowMethods: [
           apigwv2.CorsHttpMethod.GET,
           apigwv2.CorsHttpMethod.POST,
@@ -265,17 +311,30 @@ export class AwsStarterStack extends cdk.Stack {
       { path: "/projects/{id}/findings", methods: [apigwv2.HttpMethod.POST] },
       { path: "/projects/{id}/findings/{findingId}", methods: [apigwv2.HttpMethod.PATCH] },
       { path: "/projects/{id}/assignments", methods: [apigwv2.HttpMethod.PUT] },
+      { path: "/projects/{id}/share", methods: [apigwv2.HttpMethod.PUT, apigwv2.HttpMethod.DELETE] },
       { path: "/projects/{id}/report", methods: [apigwv2.HttpMethod.GET] },
     ]) {
       api.addRoutes({ ...route, integration, ...(authorizer ? { authorizer } : {}) });
     }
     // Public, non-sensitive settings (auth mode, limits, scoring criteria).
     api.addRoutes({ path: "/config", methods: [apigwv2.HttpMethod.GET], integration });
+    // A student's opt-in evidence page, opened by a recruiter with no account. Deliberately has no
+    // authorizer: the unguessable token in the path is the credential, and the handler returns only
+    // an allow-listed, masked summary (see src/audit/evidence.ts).
+    api.addRoutes({ path: "/public/evidence/{token}", methods: [apigwv2.HttpMethod.GET], integration });
 
     new cdk.CfnOutput(this, "ApiUrl", {
       value: api.apiEndpoint,
       description: "Set this as the separate frontend's API base URL.",
     });
+    if (webBucket && webDistribution) {
+      new cdk.CfnOutput(this, "WebUrl", {
+        value: `https://${webDistribution.distributionDomainName}`,
+        description: "The deployed web app. Upload web/dist to WebBucketName, then open this address.",
+      });
+      new cdk.CfnOutput(this, "WebBucketName", { value: webBucket.bucketName });
+      new cdk.CfnOutput(this, "WebDistributionId", { value: webDistribution.distributionId });
+    }
     new cdk.CfnOutput(this, "ItemsTableName", { value: table.tableName });
     new cdk.CfnOutput(this, "AuditTableName", { value: auditTable.tableName });
     new cdk.CfnOutput(this, "UploadBucketName", { value: uploadBucket.bucketName });

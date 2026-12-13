@@ -52,8 +52,27 @@ Roles (`team`, `reviewer`, `admin`) and reviewer titles are stored by the API, n
 | PATCH | `/projects/{id}/findings/{findingId}` | reviewer, admin | `{ status: "dismissed", reason }` or `{ status: "open" }` | `{ project }` |
 | PUT | `/projects/{id}/assignments` | admin | `{ "1"?: [userId], "2"?: [...], "3"?: [...] }` | `{ project }` |
 | GET | `/projects/{id}/report` | owner, reviewer, admin | — | `{ report }` |
+| PUT | `/projects/{id}/share` | owner | — | `{ project }` with `project.share = { token, version, sharedAt }`. Only when `status` is `scored`, else `409 share_not_ready`. Repeating it keeps the same link. |
+| DELETE | `/projects/{id}/share` | owner | — | `{ project }` without `share`. The link stops working at once. |
+| GET | `/public/evidence/{token}` | **anyone, no sign-in** | — | `{ evidence }` (see below), or `404 not_found` |
 
 A team member asking for another team's project gets `404 not_found`, so projects are not revealed by ID.
+
+### Public evidence page
+
+`GET /public/evidence/{token}` is the only route that needs no identity header or JWT. The web app opens it at `#/evidence/<token>` and sends no `Authorization` or `X-Demo-User` header. `token` is `<projectId>.<secret>`.
+
+```json
+{ "evidence": {
+  "project": { "name": "...", "studentName": "...", "claims": "...", "version": 1, "fileName": "...", "fileSize": 2048, "fileSha256": "…64 hex…" },
+  "score": { "total": 75, "band": "approved", "reviewers": 2, "scoredAt": "...", "breakdown": [{ "label": "Feasibility", "weight": 25, "rating": 8, "points": 20 }] },
+  "signoffs": [{ "stage": 1, "stageTitle": "Fix", "reviewerName": "...", "reviewerTitle": "...", "decision": "pass", "at": "..." }],
+  "ai": { "analyser": "...", "summary": "...", "strengths": [], "conflictsFound": 0, "questionsAnswered": 2, "questionsTotal": 2,
+          "findings": [{ "title": "...", "severity": "low", "category": "quality", "status": "open", "source": "ai" }] },
+  "sharedAt": "...", "notice": "..." } }
+```
+
+Rules: it is an allow-list. It never returns source code, evidence excerpts, reviewer comments, the team's answers, the audit log, user ids or storage keys, and free text is masked with the scanner's rules. It returns `404 not_found` with the same body for an unknown, wrong, revoked or stale link (a newer version exists, or the project is no longer `scored`). Responses carry `cache-control: no-store`, `x-robots-tag: noindex, nofollow` and `referrer-policy: no-referrer`. `fileSha256` is the SHA-256 of the uploaded bytes, recorded when the pipeline reads the file.
 
 ### Uploading files
 
@@ -86,7 +105,7 @@ Side states: `fixes_needed` (Stage 1 asked for fixes; the owner uploads a new ve
 
 ### Error codes
 
-`invalid_json`, `invalid_request`, `payload_too_large`, `unsupported_file_type`, `file_too_large`, `demo_user_required`, `unknown_demo_user`, `unauthorized`, `forbidden`, `not_found`, `stage_not_open`, `already_reviewed`, `reason_required`, `answers_closed`, `upload_not_allowed`, `too_many_findings`.
+`invalid_json`, `invalid_request`, `payload_too_large`, `unsupported_file_type`, `file_too_large`, `demo_user_required`, `unknown_demo_user`, `unauthorized`, `forbidden`, `not_found`, `stage_not_open`, `already_reviewed`, `reason_required`, `answers_closed`, `upload_not_allowed`, `too_many_findings`, `share_not_ready`.
 
 ## Starter routes (unchanged)
 

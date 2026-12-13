@@ -1,5 +1,5 @@
 /** Product naming in one place. */
 export const brand = {
   appName: "codeconquest",
-  tagline: "AI project audit and approval",
+  tagline: "Verified proof of work for students",
 } as const;

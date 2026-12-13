@@ -107,13 +107,15 @@ export interface Project {
   status: ProjectStatus;
   progress: number;
   progressLabel: string;
-  file?: { key: string; name: string; size: number };
+  file?: { key: string; name: string; size: number; sha256?: string };
   assignments: Record<"1" | "2" | "3", string[]>;
   insights?: Insights;
   findings: Finding[];
   questions: JudgeQuestion[];
   reviews: Review[];
   score?: ScoreResult;
+  /** Present while the student's public evidence page is switched on. `token` is the secret in the link. */
+  share?: { token: string; version: number; sharedAt: string };
   failure?: string;
   audit: AuditEvent[];
   createdAt: string;
@@ -174,6 +176,38 @@ export interface Report {
   decisions: Review[];
   audit: AuditEvent[];
   generatedAt: string;
+}
+
+/** What anyone with the link sees. Mirrors src/audit/evidence.ts; contains no source code, comments or answers. */
+export interface PublicEvidence {
+  project: {
+    name: string;
+    studentName: string;
+    claims: string;
+    version: number;
+    fileName: string | null;
+    fileSize: number | null;
+    fileSha256: string | null;
+  };
+  score: {
+    total: number;
+    band: Band;
+    reviewers: number;
+    scoredAt: string;
+    breakdown: { label: string; weight: number; rating: number; points: number }[];
+  };
+  signoffs: { stage: Stage; stageTitle: string; reviewerName: string; reviewerTitle: string; decision: string; at: string }[];
+  ai: {
+    analyser: string;
+    summary: string;
+    strengths: string[];
+    conflictsFound: number;
+    questionsAnswered: number;
+    questionsTotal: number;
+    findings: { title: string; severity: Severity; category: FindingCategory; status: "open" | "dismissed"; source: "ai" | "scanner" | "reviewer" }[];
+  };
+  sharedAt: string;
+  notice: string;
 }
 
 export interface ReviewInput {

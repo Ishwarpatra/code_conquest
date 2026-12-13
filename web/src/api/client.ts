@@ -4,6 +4,7 @@ import type {
   PlatformConfig,
   Project,
   ProjectSummary,
+  PublicEvidence,
   Ratings,
   Report,
   ReviewInput,
@@ -103,6 +104,16 @@ export function createApiClient(options: ApiClientOptions) {
     setAssignments: (id: string, input: Partial<Record<"1" | "2" | "3", string[]>>) =>
       projectOf(request("PUT", `/projects/${enc(id)}/assignments`, input)),
     report: async (id: string, signal?: AbortSignal) => (await request<{ report: Report }>("GET", `/projects/${enc(id)}/report`, undefined, signal)).report,
+
+    /** The student switches their public evidence page on or off. */
+    share: (id: string) => projectOf(request("PUT", `/projects/${enc(id)}/share`)),
+    unshare: (id: string) => projectOf(request("DELETE", `/projects/${enc(id)}/share`)),
+    /** Public: no sign-in, so no identity headers are sent. */
+    evidence: async (token: string, signal?: AbortSignal) => {
+      const r = await request<{ evidence?: PublicEvidence }>("GET", `/public/evidence/${enc(token)}`, undefined, signal, false);
+      if (!r.evidence || typeof r.evidence.project?.name !== "string") throw new ApiError(200, "invalid_response");
+      return r.evidence;
+    },
   };
 }
 

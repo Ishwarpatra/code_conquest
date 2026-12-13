@@ -19,6 +19,9 @@ const bedrockModelId = app.node.tryGetContext("bedrockModelId") as string | unde
 const uploadRetentionDays = Number(app.node.tryGetContext("uploadRetentionDays") ?? 30);
 const maxUploadMb = Number(app.node.tryGetContext("maxUploadMb") ?? 20);
 
+const webHostingContext = app.node.tryGetContext("enableWebHosting");
+const enableWebHosting = webHostingContext !== false && webHostingContext !== "false";
+
 const account = process.env.CDK_DEFAULT_ACCOUNT;
 const region = process.env.CDK_DEFAULT_REGION;
 
@@ -31,6 +34,7 @@ new AwsStarterStack(app, "AwsServerlessStarterStack", {
   bedrockModelId,
   uploadRetentionDays,
   maxUploadMb,
+  enableWebHosting,
 });
 
 app.synth();

@@ -130,7 +130,43 @@ export function startVersion(current: Project, ctx: Ctx, uploadKey: string, bump
   p.pendingUploadKey = uploadKey;
   delete p.failure;
   delete p.score;
+  // A new upload is a new piece of work: any public link to the signed-off one stops working.
+  delete p.share;
   if (bumpVersion) log(p, ctx, "new_version", `Version ${p.version} started.`);
+  return p;
+}
+
+/** Records the SHA-256 of the uploaded bytes, so the evidence page can be checked against the real file. */
+export function recordFileHash(current: Project, version: number, sha256: string): Project | null {
+  if (current.version !== version || !current.file) return null;
+  const p = clone(current);
+  p.file = { ...p.file!, sha256 };
+  return p;
+}
+
+/**
+ * The student switches on a public evidence page. It is allowed only after
+ * every review stage has signed off, and it is tied to that version.
+ */
+export function enableShare(current: Project, ctx: Ctx): Project {
+  assertOwner(current, ctx.actor);
+  if (current.status !== "scored" || !current.score) {
+    throw conflict("share_not_ready", "An evidence page can be shared only after all three review stages have signed off.");
+  }
+  if (current.share?.version === current.version) return clone(current);
+  const p = clone(current);
+  const secret = `${ctx.newId()}${ctx.newId()}`.replace(/-/g, "");
+  p.share = { token: `${p.id}.${secret}`, version: p.version, sharedAt: ctx.now };
+  log(p, ctx, "shared", `Public evidence page switched on for version ${p.version}.`);
+  return p;
+}
+
+export function disableShare(current: Project, ctx: Ctx): Project {
+  assertOwner(current, ctx.actor);
+  if (!current.share) return clone(current);
+  const p = clone(current);
+  delete p.share;
+  log(p, ctx, "unshared", "Public evidence page switched off.");
   return p;
 }
 

@@ -567,3 +567,8 @@ details.card > summary { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* Public evidence page and the student's share control */
+.prewrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.hash { display: block; font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; word-break: break-all; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: rgba(255, 255, 255, 0.04); }
+.evidence .report-title { overflow-wrap: anywhere; }

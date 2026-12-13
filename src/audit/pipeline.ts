@@ -6,7 +6,7 @@ import { scanFiles } from "./scan";
 import type { FileStorage } from "./storage";
 import { parseUploadKey } from "./storage";
 import { updateProject, type AuditStore } from "./store";
-import { beginAnalysis, completeAnalysis, failAnalysis, setProgress } from "./workflow";
+import { beginAnalysis, completeAnalysis, failAnalysis, recordFileHash, setProgress } from "./workflow";
 
 /**
  * The analysis pipeline: start → extract → scan → analyse → judge.
@@ -68,6 +68,9 @@ export async function runStep(step: string, state: StepState, deps: PipelineDeps
     case "extract": {
       if (!(await progress(deps, state, 15, "Extracting files"))) return { ...state, skip: true };
       const bytes = await deps.storage.getBytes(state.key);
+      // The trust anchor for the public evidence page: anyone holding the file can re-hash it and compare.
+      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      await updateProject(deps.store, state.projectId!, (p) => recordFileHash(p, state.version!, sha256));
       let extraction: Extraction;
       try {
         extraction = extractUpload(state.fileName!, bytes, deps.maxUploadBytes ?? EXTRACT_LIMITS.maxUploadBytes);

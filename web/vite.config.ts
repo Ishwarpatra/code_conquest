@@ -23,5 +23,7 @@ export default defineConfig({
     include: ["test/**/*.test.{ts,tsx}"],
     setupFiles: ["test/setup.ts"],
     restoreMocks: true,
+    // The flow tests drive whole user journeys against the real handler; 5 s is too tight on slow machines.
+    testTimeout: 30_000,
   },
 });

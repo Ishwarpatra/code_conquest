@@ -163,7 +163,7 @@ export function ProjectPage({ id, tab }: { id: string; tab: Tab }) {
         {tab === "insights" ? <InsightsTab project={p} onChange={state.set} /> : null}
         {tab === "judge" ? <JudgeTab project={p} onChange={state.set} /> : null}
         {tab === "review" ? <ReviewTab project={p} onChange={state.set} /> : null}
-        {tab === "report" ? <ReportTab project={p} /> : null}
+        {tab === "report" ? <ReportTab project={p} onChange={state.set} /> : null}
       </div>
     </div>
   );

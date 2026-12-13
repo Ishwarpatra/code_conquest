@@ -2,7 +2,7 @@
   "name": "aws-serverless-starter",
   "version": "0.1.0",
   "private": true,
-  "description": "codeconquest: an AI project audit and approval platform on AWS (Lambda, API Gateway, DynamoDB, S3, Step Functions, Bedrock, optional Cognito), built on a free-tier-aware serverless starter.",
+  "description": "codeconquest: verified proof of work for students, on AWS (Lambda, API Gateway, DynamoDB, S3, CloudFront, Step Functions, Bedrock, Cognito), built on a free-tier-aware serverless starter.",
   "packageManager": "pnpm@11.25.0",
   "engines": {
     "node": ">=20"

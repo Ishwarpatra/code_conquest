@@ -16,9 +16,9 @@ export function Dashboard() {
 
   const intro =
     user.role === "team"
-      ? { title: "Your projects", lede: "Upload a project to get AI Insights and fixes first, then take it through the three review stages." }
+      ? { title: "Your projects", lede: "Upload a project to get AI Insights and fixes first, then take it through three mentor stages. Once it is signed off you can share a verified evidence page." }
       : user.role === "reviewer"
-        ? { title: "Review queue", lede: "Projects waiting for your decision come first. Every assigned reviewer must approve before a project moves on." }
+        ? { title: "Review queue", lede: "Projects waiting for your decision come first. Every assigned mentor must decide before a project moves on." }
         : { title: "All projects", lede: "Track every project and assign reviewers. Manage roles from the Admin page." };
 
   const mine = list.filter((p) => p.awaitingMe);
@@ -47,7 +47,7 @@ export function Dashboard() {
   return (
     <div className="workspace">
       <div className="intro">
-        <p className="eyebrow">{user.role === "team" ? "Project team" : user.title || "Reviewer"}</p>
+        <p className="eyebrow">{user.role === "team" ? "Student" : user.title || "Mentor"}</p>
         <h1>{intro.title}</h1>
         <p className="lede">{intro.lede}</p>
       </div>

@@ -5,10 +5,11 @@ import { AuthScreen } from "./AuthScreen";
 import { Notice } from "./ui";
 
 const STEPS = [
-  ["Upload", "Notebooks, archives or source files. Code is read, never run."],
+  ["Upload your work", "Notebooks, archives or source files. Code is read, never run."],
   ["AI Insights", "Amazon Bedrock summarises the project and lists risks, with file references and fixes."],
-  ["AI Judge", "Compares the team's claims with the code and asks 2 or 3 pointed questions."],
-  ["Three human stages", "Fix, then accept or reject, then a full review with a score out of 100."],
+  ["AI Judge", "Compares what you claim with what the code does and asks 2 or 3 pointed questions."],
+  ["Mentor sign-off", "Three human stages: fix, then accept or reject, then a full review with a score out of 100."],
+  ["Share the proof", "Switch on a read-only evidence page. A recruiter can open it with no account."],
 ];
 
 export function Landing({
@@ -26,10 +27,11 @@ export function Landing({
     <div className="landing">
       <section className="landing-copy" aria-labelledby="landing-title">
         <p className="eyebrow">{brand.tagline}</p>
-        <h1 id="landing-title">Ship AI that has been checked.</h1>
+        <h1 id="landing-title">Real work, in a form others can trust.</h1>
         <p className="lede">
-          {brand.appName} reviews the actual project files, questions the team where their claims and code disagree,
-          and gives fixes first. Reviewers then take each project through three stages. AI assists; humans decide.
+          Students can do real work but struggle to show it. {brand.appName} reads the actual project files, questions
+          you where your claims and code disagree, and gives fixes first. Mentors then sign it off in three stages, and
+          you share a page that shows who checked it and how. AI assists; mentors decide.
         </p>
         <ol className="flow">
           {STEPS.map(([title, text], i) => (
@@ -57,9 +59,9 @@ export function Landing({
 
 function DemoPicker({ users, onPick, notice }: { users: UserProfile[]; onPick: (id: string) => void; notice?: string | undefined }) {
   const groups: { title: string; hint: string; users: UserProfile[] }[] = [
-    { title: "Project teams", hint: "Upload a project, answer the AI Judge, apply fixes.", users: users.filter((u) => u.role === "team") },
-    { title: "Reviewers", hint: "Each is assigned to one stage by default.", users: users.filter((u) => u.role === "reviewer") },
-    { title: "Admin", hint: "Manages roles and assigns reviewers.", users: users.filter((u) => u.role === "admin") },
+    { title: "Students", hint: "Upload a project, answer the AI Judge, apply fixes, then share the evidence page.", users: users.filter((u) => u.role === "team") },
+    { title: "Mentors", hint: "Each is assigned to one review stage by default.", users: users.filter((u) => u.role === "reviewer") },
+    { title: "Admin", hint: "Manages roles and assigns mentors.", users: users.filter((u) => u.role === "admin") },
   ];
   return (
     <div className="card picker">

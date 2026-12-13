@@ -2,12 +2,18 @@
 
 ## Product boundary
 
-codeconquest is an AI project audit and approval platform built on this serverless starter. The starter's `/health` and `/items` routes remain as a minimal example; the audit platform adds projects, analysis, the AI Judge, three-stage review and reports. The React frontend lives in `web/`.
+codeconquest turns a student's project into proof others can trust. It is built on this serverless starter: the starter's `/health` and `/items` routes remain as a minimal example; the platform adds projects, analysis, the AI Judge, three-stage mentor review, reports and an opt-in public evidence page. The React frontend lives in `web/` and is hosted on a private S3 bucket behind CloudFront.
+
+Three people use it: a **student** who submits work, **mentors** who sign it off, and a **recruiter** who opens the student's evidence link with no account.
 
 ## Runtime architecture
 
 ```mermaid
 flowchart LR
+    RECRUITER[Recruiter<br/>no account] --> CF[CloudFront + private S3<br/>React web app]
+    STUDENT[Student or mentor] --> CF
+    CF --> WEB
+    RECRUITER -->|GET /public/evidence/token<br/>no sign-in, allow-listed and masked| API
     subgraph A[1. Auth and upload]
       WEB[React web app] -->|Sign in| COG[Cognito]
       WEB -->|HTTPS JSON + JWT| API[API Gateway HTTP API]
@@ -29,23 +35,41 @@ flowchart LR
     INSIGHTS -->|cache and results| S3
     JUDGE -->|findings, answers, audit events| DB
     API -->|review and report routes| HANDLER
-    subgraph C[4. Three-stage human review]
+    subgraph C[4. Three-stage mentor review]
       FIX[Stage 1<br/>Fix] --> DECIDE[Stage 2<br/>Legal and ethics decision]
       DECIDE --> FULL[Stage 3<br/>Full review and ratings]
-      FIX -->|Fixes requested| REUPLOAD[Owner uploads new version]
+      FIX -->|Fixes requested| REUPLOAD[Student uploads new version]
       REUPLOAD --> EXTRACT
     end
     JUDGE --> FIX
     DB --> SCORE[5. Weighted score and report]
-    FULL -->|all assigned reviewers complete| DB
+    FULL -->|all assigned mentors complete| DB
     SCORE --> WEB
+    SCORE -->|student switches on sharing| EVIDENCE[6. Public evidence page<br/>score, sign-offs, findings, file SHA-256]
+    EVIDENCE --> API
 ```
 
 1. The user signs in (Cognito by default for CDK deployments, or an explicitly enabled demo role locally) and the API resolves their role.
 2. `POST /projects` stores the project and returns a presigned POST limited to one key and the size limit. The browser uploads straight to S3.
 3. The upload's EventBridge event starts the state machine: **start → extract → scan → analyse → judge**. Each task is retried; a catch runs **fail**, which marks the project for attention with a message.
 4. Each step updates `status`, `progress` and `progressLabel`, which the web app polls. Unmasked extracted text is deleted immediately after the scan; masked text and model results live in S3 under `work/`, and a content-hash cache under `cache/` reuses results for unchanged inputs. The project description is scanned and masked before model calls too.
-5. Reviewers submit decisions through the API, which enforces stage order and every other rule atomically.
+5. Mentors submit decisions through the API, which enforces stage order and every other rule atomically.
+6. Once a project is `scored`, the student can call `PUT /projects/{id}/share`. That stores an unguessable token on the project, tied to the signed-off version. The recruiter's browser loads the app from CloudFront and calls the one unauthenticated route, `GET /public/evidence/{token}`.
+
+## Public evidence page
+
+| Choice | Selected | Reason |
+| --- | --- | --- |
+| Who can switch it on | The student only, and only after all three stages sign off | Nothing is public until the student chooses; mentors' work is complete first |
+| What is shown | An allow-list built in `src/audit/evidence.ts`: score, sign-offs, findings and status, AI summary, file SHA-256 | Adding a field is a deliberate code change, not an accident of serialising the project |
+| What is never shown | Source code, evidence excerpts, mentor comments, the student's answers, the audit log, user ids, storage keys | These can contain secrets, personal data or candid feedback |
+| Free text | Run through the same masking rules as the pre-model scan | A description that mentions an email is masked before it is published |
+| Link secret | `<projectId>.<two UUIDs, 244 bits>`, compared in constant time | Unguessable; no index or scan is needed to look it up |
+| Failure answers | Unknown, wrong, revoked and stale links return an identical 404 | Links can't be probed to learn what exists |
+| Staleness | The link is valid only for `share.version`; uploading a new version removes it | The page can never describe work that was not signed off |
+| Trust anchor | SHA-256 of the uploaded bytes, recorded by the pipeline's extract step | A recruiter can hash the file the student gives them and compare |
+
+The fingerprint proves which file was reviewed; it does not prove the student wrote it. That is why mentors, the AI Judge's questions and the findings stay visible on the page.
 
 ## Data model
 

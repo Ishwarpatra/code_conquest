@@ -10,6 +10,7 @@ import { ProfileSetup } from "./components/ProfileSetup";
 import { Notice, Spinner } from "./components/ui";
 import { AdminPage } from "./pages/AdminPage";
 import { Dashboard } from "./pages/Dashboard";
+import { EvidencePage } from "./pages/EvidencePage";
 import { ProjectPage } from "./pages/ProjectPage";
 import { useRoute } from "./router";
 import { demoIdentity } from "./session/demoIdentity";
@@ -36,6 +37,7 @@ function Root({ api }: { api: AuditApi }) {
   const [attempt, setAttempt] = useState(0);
   const [demoId, setDemoId] = useState<string | null>(() => (mode === "demo" ? demoIdentity.get() : null));
   const [notice, setNotice] = useState<string | undefined>();
+  const route = useRoute();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -68,6 +70,15 @@ function Root({ api }: { api: AuditApi }) {
     },
     [mode, chooseDemo, signOut],
   );
+
+  // A recruiter opening a student's evidence link has no account: skip sign-in entirely.
+  if (route.name === "evidence") {
+    return (
+      <Frame>
+        <EvidencePage api={api} token={route.token} />
+      </Frame>
+    );
+  }
 
   if (configError) {
     return (

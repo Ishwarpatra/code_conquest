@@ -1,5 +1,6 @@
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from "aws-lambda";
 import { AuditError, invalid, notFound } from "./errors";
+import { buildEvidence, parseShareToken, tokenMatches } from "./evidence";
 import { EXTRACT_LIMITS } from "./extract";
 import { CRITERIA, STAGE_INFO, type Project, type UserProfile } from "./model";
 import { isAcceptedUpload, uploadKey, type FileStorage } from "./storage";
@@ -12,6 +13,8 @@ import {
   canView,
   createProject,
   defaultAssignments,
+  disableShare,
+  enableShare,
   setAssignments,
   startVersion,
   submitReview,
@@ -33,7 +36,10 @@ type Result = APIGatewayProxyStructuredResultV2;
 const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const json = (statusCode: number, body: unknown): Result => ({ statusCode, headers, body: JSON.stringify(body) });
 
-export const AUDIT_PATH = /^\/(me|users|projects|config)(\/|$)/;
+export const AUDIT_PATH = /^\/(me|users|projects|config|public)(\/|$)/;
+
+/** Public pages must never be indexed, cached, or leak the link through the Referer header. */
+const publicHeaders = { ...headers, "x-robots-tag": "noindex, nofollow", "referrer-policy": "no-referrer" };
 
 function body(event: APIGatewayProxyEventV2): Record<string, unknown> {
   if (!event.body) return {};
@@ -140,6 +146,18 @@ export function createAuditApi(deps: AuditApiDeps) {
       });
     }
 
+    // The one route that needs no sign-in: a student's own, revocable, read-only evidence page.
+    const publicMatch = /^\/public\/evidence\/([^/]+)$/.exec(path);
+    if (publicMatch && method === "GET") {
+      const parsed = parseShareToken(decodeURIComponent(publicMatch[1]!));
+      const project = parsed ? await deps.store.getProject(parsed.projectId) : undefined;
+      const evidence =
+        parsed && project?.share && tokenMatches(project.share.token, `${parsed.projectId}.${parsed.secret}`) ? buildEvidence(project) : null;
+      // One answer for unknown, revoked, stale and wrong-secret links, so nothing can be probed.
+      if (!evidence) return { statusCode: 404, headers: publicHeaders, body: JSON.stringify({ error: "not_found", message: "This evidence page is not available." }) };
+      return { statusCode: 200, headers: publicHeaders, body: JSON.stringify({ evidence }) };
+    }
+
     if (deps.authMode === "demo" && !seeded) {
       await seedDemoUsers(deps.store, now());
       seeded = true;
@@ -233,6 +251,14 @@ export function createAuditApi(deps: AuditApiDeps) {
         const input = body(event);
         const all = await users();
         return json(200, { project: view(await mutate(id, actor, (p, ctx) => setAssignments(p, ctx, input, all))) });
+      }
+
+      if (sub === "share" && method === "PUT" && !subId) {
+        return json(200, { project: view(await mutate(id, actor, (p, ctx) => enableShare(p, ctx))) });
+      }
+
+      if (sub === "share" && method === "DELETE" && !subId) {
+        return json(200, { project: view(await mutate(id, actor, (p, ctx) => disableShare(p, ctx))) });
       }
 
       if (sub === "report" && method === "GET" && !subId) {

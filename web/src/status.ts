@@ -19,7 +19,7 @@ export const BAND: Record<Band, { label: string; tone: "good" | "warn" | "bad" }
   not_approved: { label: "Not approved", tone: "bad" },
 };
 
-export const ROLE: Record<Role, string> = { team: "Project team", reviewer: "Reviewer", admin: "Admin" };
+export const ROLE: Record<Role, string> = { team: "Student", reviewer: "Mentor", admin: "Admin" };
 
 export const SEVERITY_ORDER: Record<Severity, number> = { high: 0, medium: 1, low: 2 };
 
