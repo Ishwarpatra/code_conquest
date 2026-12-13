@@ -34,9 +34,10 @@ export interface StepState {
   error?: unknown;
 }
 
-const work = (s: StepState, name: string) => `work/${s.projectId}/v${s.version}/${name}.json`;
+export const workKey = (projectId: string, version: number, name: string) => `work/${projectId}/v${version}/${name}.json`;
+const work = (s: StepState, name: string) => workKey(s.projectId!, s.version!, name);
 
-type ScanOutput = { files: TextFile[]; description: string; scannerFindings: Omit<Finding, "id" | "version" | "status">[]; skipped: Extraction["skipped"] };
+export type ScanOutput = { files: TextFile[]; description: string; scannerFindings: Omit<Finding, "id" | "version" | "status">[]; skipped: Extraction["skipped"] };
 
 async function progress(deps: PipelineDeps, s: StepState, value: number, label: string): Promise<boolean> {
   const saved = await updateProject(deps.store, s.projectId!, (p) => setProgress(p, s.version!, value, label));
