@@ -2,6 +2,8 @@
 
 **Live demo: [https://main.d3muswh0m64h05.amplifyapp.com](https://main.d3muswh0m64h05.amplifyapp.com)** (sign in or create an account; use made-up data only)
 
+**AI project audit and approval platform.** Teams upload an AI project; Amazon Bedrock analyses the actual files; an AI Judge questions where the team's claims and the code disagree and approves or rejects; an AI Council of specialist robots, sized to the project, discusses it, questions the team, debates and agrees a score out of 100. Reviewers keep read-only access and can add or dismiss findings; every AI verdict is in the audit log.
+
 **Verified proof of work for students.** Students can do real work but can't show it in a way others trust. codeconquest lets a student upload a project; Amazon Bedrock reads the actual files; an AI Judge questions where their claims and the code disagree; then mentors take it through three stages (fix, accept or reject, full review with a score out of 100). Once it is signed off, the student can switch on a **public evidence page** that a recruiter opens with no account: the score, who signed it off, what the AI found, and a SHA-256 fingerprint of the exact file that was reviewed. AI assists, mentors decide.
 
 | Who | What they get |
@@ -19,11 +21,12 @@ Built on the AWS Serverless Starter: TypeScript, AWS CDK, API Gateway HTTP API, 
 1. **Upload**: `.zip`, `.tar.gz`, `.ipynb` or source files go straight to S3 with a short-lived, size-limited link.
 2. **Safe extraction**: archives are read in memory with size, count and path limits. Datasets, binaries and unsafe paths are skipped. Uploaded code is never run.
 3. **Secret and personal-data scan**: keys, tokens, passwords, emails, phone, PAN, Aadhaar and card numbers are masked before any model sees them, and exposed secrets become findings of their own.
-4. **AI Insights**: Bedrock returns structured JSON (summary, findings with severity, evidence file and location, and a fix). Large projects are summarised file by file, then combined. Output is validated; anything invalid is requested once more and never shown as a finding, and findings that cite files that weren't uploaded are dropped.
-5. **AI Judge**: a second prompt compares the description with the findings, lists conflicts, and asks the team 2 or 3 questions.
-6. **Three-stage mentor review** with at least one assigned mentor per stage, every assigned mentor required, completed checklists for pass/accept/score decisions, no self-review, written reasons for rejections, and mentor finding overrides.
-7. **Report**: score with criterion breakdown, findings, Q&A, decision history and the audit log; printable to PDF.
-8. **Public evidence page** (opt-in, revocable): after sign-off the student switches on a link anyone can open without an account. It is an allow-list: score and breakdown, who signed off and when, the AI's findings and status, and the file's SHA-256. It never includes source code, evidence excerpts, mentor comments, the student's answers or the audit log, and free text is masked with the same rules as the secret scan. Uploading a new version, or switching it off, stops the old link at once.
+4. **AI Insights**: Bedrock returns structured JSON (summary, findings with severity, evidence file and location, and a fix); "Help me fix this" on a finding adds a short, shown-only code edit. Large projects are summarised file by file, then combined. Output is validated; anything invalid is requested once more and never shown as a finding, and findings that cite files that weren't uploaded are dropped.
+5. **AI Judge**: a second prompt compares the description with the findings, lists conflicts and asks the team 2 to 4 questions (including whether this already exists); an animated robot judge then approves or rejects with reasons. The owner is asked before each move on.
+6. **AI Council**: sized by rule, from no council for one small clean file to 12 seats for a large or risky zip. Phase 1: discussion by area; phase 2: the council's own questions to the team; phase 3: debate, stances and a consensus. The score is a triangle gauge in green, amber or red, with the issues to fix.
+7. **Report**: score with criterion breakdown, findings, Q&A, the judge's verdict, the council's stances and the audit log; printable to PDF.
+8. **Optional human review**: when creating a project the team chooses whether a human must accept the result (on by default). If so, after the AI Judge or AI Council scores it the project shows **Waiting for human review** on the dashboard; a reviewer or admin accepts it (the score becomes final) or sends it back with a reason (the team uploads a new version).
+9. **Public evidence page** (opt-in, revocable): once the score is final the student switches on a link anyone can open without an account. It is an allow-list: score and breakdown, who signed off and when, the AI's findings and status, and the file's SHA-256. It never includes source code, evidence excerpts, mentor comments, the student's answers or the audit log, and free text is masked with the same rules as the secret scan. Uploading a new version, or switching it off, stops the old link at once.
 
 See [`docs/frontend-contract.md`](docs/frontend-contract.md) for the API and rules, and [`architecture.md`](architecture.md) for the design.
 
@@ -116,18 +119,19 @@ pnpm dev                     # http://localhost:5173
 
 The local API runs the same Lambda handler and analysis pipeline as AWS, with in-memory storage and the **heuristic analyser** (rule-based, no model). Pick a demo role on the landing page. Data is lost when the process stops.
 
-To use real Bedrock calls locally, with AWS credentials in your shell: `ANALYZER=bedrock BEDROCK_MODEL_ID=global.anthropic.claude-haiku-5-5 pnpm dev:api`. Other options: `PORT`, `CORS_ORIGINS`, `PIPELINE_DELAY_MS` (pause between steps so progress is visible), `MAX_UPLOAD_MB`.
+To use real Bedrock calls locally, with AWS credentials in your shell: `ANALYZER=bedrock BEDROCK_MODEL_ID=global.anthropic.claude-haiku-5-5 pnpm dev:api`. Other options: `PORT`, `CORS_ORIGINS`, `PIPELINE_DELAY_MS` (pause between steps so progress is visible), `AI_DELAY_MS` (pause before the judge and council run, default 4000 ms with the heuristic analyser), `MAX_UPLOAD_MB`.
 
 ### Demo script
 
 Uses the sample notebooks in [`samples/`](samples/README.md):
 
-1. As **Asha Rao** (student), submit `fixable-credit-scoring-v1.ipynb` with a description that claims "Reported accuracy: 94%".
-2. AI Insights flags *Accuracy is reported on the training data only*; the AI Judge points out the conflict with the 94% claim. Answer the questions.
-3. As **Meera Iyer** (Stage 1 mentor), request fixes. As Asha, upload `fixable-credit-scoring-v2.ipynb` and answer again.
-4. Pass Stage 1 (Meera, Daniel), accept Stage 2 (Priya, Arjun), score Stage 3 (Kavita, Sam). Ratings 8, 7, 6, 9, 8 give **75 — approved**.
-5. As Asha, open the Report tab and choose **Create public evidence page**. Use **Preview as a recruiter** (or open the link in a private window): no sign-in, and no code, comments or answers on the page. Switch it off and reload to see the link stop working.
-6. Try `unsafe-resume-screener.ipynb` as Vikram to see secrets, personal data, a protected attribute and a prompt-injection attempt caught.
+1. As **Asha Rao** (project team), submit `fixable-credit-scoring-v1.ipynb` with a description that claims "Reported accuracy: 94%".
+2. AI Insights flags *Accuracy is reported on the training data only*. Click **Help me fix this** on it, then **Continue to the AI Judge**. The judge points out the conflict with the 94% claim; answer its questions and it rejects this version.
+3. Upload `fixable-credit-scoring-v2.ipynb`, continue and answer again: the judge approves. Send it to the AI Council, answer the council's own questions, and watch the debate end in a score.
+4. Try `good-demand-forecast.ipynb`: one small clean file takes the fast track with no council (or convene one anyway).
+7. Try `unsafe-resume-screener.ipynb` as Vikram to see secrets, personal data, a protected attribute and a prompt-injection attempt caught.
+5. With **Ask a human reviewer** left ticked, the scored project shows *Waiting for human review*. As **Meera Iyer** (reviewer), accept it (or send it back with a reason).
+6. As Asha, open the Report tab and choose **Create public evidence page**. Use **Preview as a recruiter** (or open the link in a private window): no sign-in, and no code, comments or answers on the page. Switch it off and reload to see the link stop working.
 
 ## Checks
 
@@ -188,7 +192,7 @@ aws cognito-idp admin-add-user-to-group --user-pool-id <CognitoUserPoolId> \
   --username <your email> --group-name admin
 ```
 
-Sign out and in again so the token carries the group. As admin, set other people's roles and default stages on the Admin page. Configure Cognito email delivery before using this beyond a demo; the default sender has a low daily limit.
+Sign out and in again so the token carries the group. As admin, set other people's roles on the Admin page. Configure Cognito email delivery before using this beyond a demo; the default sender has a low daily limit.
 
 ## Security and privacy
 
@@ -197,7 +201,7 @@ Sign out and in again so the token carries the group. As admin, set other people
 - Static hosting is HTTPS only. With `enableWebHosting` the web bucket is private and only CloudFront can read it (TLS 1.2+, security headers).
 - Use made-up data in demos: no real personal, medical or payment data. The samples are synthetic, and the scanner masks anything that looks real.
 - Encryption in transit (HTTPS only; the bucket denies non-TLS requests) and at rest (S3-managed keys, and DynamoDB's default encryption).
-- An audit log records every upload, analysis, answer, decision, finding override and reassignment.
+- An audit log records every upload, analysis, answer, AI verdict, council phase, score and finding override.
 - Deletion rule: original uploads, masked work data and analysis cache expire after `uploadRetentionDays` (default 30). Unmasked extracted text is deleted immediately after scanning; project records stay until you delete them.
 - File contents and project descriptions are treated as untrusted data: never executed, secrets and personal data are masked before model calls, file content is wrapped against prompt injection, and model output is schema-validated.
 - AI findings can be wrong or incomplete. The platform supports compliance checks; it does not certify legal compliance.
