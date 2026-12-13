@@ -3,7 +3,6 @@ import { brand } from "../brand";
 import { href, useRoute } from "../router";
 import { useOptionalSession } from "../session/Session";
 import { ROLE } from "../status";
-import { LandingNav } from "../landing/Motion";
 import { Logo } from "./ui";
 
 export function Header() {
@@ -49,10 +48,7 @@ export function Header() {
           </div>
         </>
       ) : (
-        <>
-          <LandingNav />
-          <span className="pill pill-tagline">{brand.tagline}</span>
-        </>
+        <span className="pill pill-tagline">{brand.tagline}</span>
       )}
     </header>
   );
