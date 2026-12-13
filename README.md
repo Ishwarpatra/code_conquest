@@ -1,5 +1,9 @@
 # codeconquest
 
+<img src="web/public/favicon.svg" alt="codeconquest icon" width="40" align="right" />
+
+![codeconquest — Ship AI that has been checked](web/public/social-preview.png)
+
 **AI project audit and approval platform.** Teams upload an AI project; Amazon Bedrock analyses the actual files; an AI Judge questions where the team's claims and the code disagree; then human reviewers take it through three stages (fix, accept or reject, full review with a score out of 100). AI assists, humans decide.
 
 Built on the AWS Serverless Starter: TypeScript, AWS CDK, API Gateway HTTP API, Lambda, DynamoDB, S3, Step Functions, Bedrock and Cognito-authenticated deployment by default, with a React frontend in [`web/`](web/README.md).
