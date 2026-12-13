@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { STAGE_INFO, type Band, type FindingCategory, type Project, type Severity, type Stage } from "./model";
+import type { Band, FindingCategory, Project, Severity } from "./model";
 import { maskSensitive } from "./scan";
 
 /**
@@ -31,7 +31,7 @@ export interface PublicEvidence {
     scoredAt: string;
     breakdown: { label: string; weight: number; rating: number; points: number }[];
   };
-  signoffs: { stage: Stage; stageTitle: string; reviewerName: string; reviewerTitle: string; decision: string; at: string }[];
+  signoffs: { stage: number; stageTitle: string; reviewerName: string; reviewerTitle: string; decision: string; at: string }[];
   ai: {
     analyser: string;
     summary: string;
@@ -68,9 +68,16 @@ export function buildEvidence(p: Project): PublicEvidence | null {
   if (share.version !== p.version || p.score.version !== p.version) return null;
 
   const mask = maskSensitive;
-  const decided = p.reviews
-    .filter((r) => r.version === p.version)
-    .sort((a, b) => a.stage - b.stage || a.createdAt.localeCompare(b.createdAt));
+  const signoffs: PublicEvidence["signoffs"] = [];
+  const judged = [...p.audit].reverse().find((e) => e.action === "verdict");
+  if (p.verdict) signoffs.push({ stage: 1, stageTitle: "AI Judge", reviewerName: "AI Judge", reviewerTitle: p.insights?.analyser ?? "", decision: "approved", at: judged?.at ?? p.score.scoredAt });
+  if (p.council?.completedAt) {
+    signoffs.push({ stage: 2, stageTitle: "AI Council", reviewerName: "AI Council", reviewerTitle: `${p.council.plan.seats.length} members`, decision: "scored", at: p.council.completedAt });
+  }
+  const human = p.humanDecision;
+  if (human && human.version === p.version && human.decision === "accepted") {
+    signoffs.push({ stage: 3, stageTitle: "Human review", reviewerName: mask(human.reviewerName), reviewerTitle: mask(human.reviewerTitle), decision: "accepted", at: human.at });
+  }
   const findings = p.findings.filter((f) => f.version === p.version);
   const questions = p.questions.filter((q) => q.version === p.version);
 
@@ -91,14 +98,7 @@ export function buildEvidence(p: Project): PublicEvidence | null {
       scoredAt: p.score.scoredAt,
       breakdown: p.score.breakdown.map((b) => ({ label: b.label, weight: b.weight, rating: b.rating, points: b.points })),
     },
-    signoffs: decided.map((r) => ({
-      stage: r.stage,
-      stageTitle: STAGE_INFO[r.stage].title,
-      reviewerName: mask(r.reviewerName),
-      reviewerTitle: mask(r.reviewerTitle),
-      decision: r.decision,
-      at: r.createdAt,
-    })),
+    signoffs,
     ai: {
       analyser: p.insights?.analyser ?? "unknown",
       summary: mask(p.insights?.summary ?? ""),
