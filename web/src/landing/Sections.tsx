@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { brand } from "../brand";
 import { Logo } from "../components/ui";
+import { DemoTour, usePresence } from "./Motion";
 import "./landing.css";
 
 const HAS_IO = typeof window !== "undefined" && "IntersectionObserver" in window;
@@ -110,6 +111,7 @@ function ClaimMock() {
 }
 
 export function LandingSections() {
+  usePresence();
   return (
     <div className="lp-after">
       <section className="lp-sec lp-problem" id="problem" aria-labelledby="lp-problem">
@@ -142,6 +144,17 @@ export function LandingSections() {
               </li>
             ))}
           </ol>
+        </div>
+      </section>
+
+      <section className="lp-sec" id="demo" aria-labelledby="lp-demo">
+        <div className="lp-wrap">
+          <Reveal className="lp-copy lp-copy-wide">
+            <p className="eyebrow">Live tour</p>
+            <h2 id="lp-demo" className="lp-h2">Watch one project go through.</h2>
+            <p>A sample project, start to finish. It plays on its own. Pick a step to jump to it.</p>
+          </Reveal>
+          <Reveal delay={100}><DemoTour /></Reveal>
         </div>
       </section>
 

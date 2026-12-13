@@ -1,6 +1,7 @@
 import type { PlatformConfig, UserProfile } from "../api/types";
 import { brand } from "../brand";
 import { ROLE } from "../status";
+import { HeroProof, ScrollProgress } from "../landing/Motion";
 import { LandingSections } from "../landing/Sections";
 import { AuthScreen } from "./AuthScreen";
 import { Notice } from "./ui";
@@ -26,6 +27,7 @@ export function Landing({
 }) {
   return (
     <>
+    <ScrollProgress />
     <div className="landing" id="top">
       <section className="landing-copy" aria-labelledby="landing-title">
         <p className="eyebrow">{brand.tagline}</p>
@@ -35,6 +37,7 @@ export function Landing({
           you where your claims and code disagree, and gives fixes first. Mentors then sign it off in three stages, and
           you share a page that shows who checked it and how. AI assists; mentors decide.
         </p>
+        <HeroProof />
         <ol className="flow">
           {STEPS.map(([title, text], i) => (
             <li key={title}>
