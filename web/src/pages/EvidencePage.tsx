@@ -80,7 +80,7 @@ export function EvidencePage({ api, token }: { api: AuditApi; token: string }) {
       </section>
 
       <section className="card score-card" aria-labelledby="ev-score-h">
-        <h2 id="ev-score-h" className="card-title">Mentor-reviewed score</h2>
+        <h2 id="ev-score-h" className="card-title">Reviewed score</h2>
         <div className="score-big">
           <span className="score-num">{e.score.total}</span>
           <span className="score-of">/100</span>
@@ -103,13 +103,13 @@ export function EvidencePage({ api, token }: { api: AuditApi; token: string }) {
             ))}
           </tbody>
         </table>
-        <p className="hint">Average of {e.score.reviewers} final-stage mentor{e.score.reviewers === 1 ? "" : "s"}. Bands: 75+ approved, 50–74 conditional, below 50 not approved.</p>
+        <p className="hint">Average of {e.score.reviewers} AI rater{e.score.reviewers === 1 ? "" : "s"}: the AI Council's members, or the AI Judge on the fast track. Bands: 75+ approved, 50–74 conditional, below 50 not approved.</p>
       </section>
 
       <section className="card" aria-labelledby="ev-sign-h">
         <h2 id="ev-sign-h" className="card-title">Who signed it off</h2>
         <table className="table">
-          <thead><tr><th scope="col">Stage</th><th scope="col">Mentor</th><th scope="col">Decision</th><th scope="col">When</th></tr></thead>
+          <thead><tr><th scope="col">Step</th><th scope="col">Signed off by</th><th scope="col">Decision</th><th scope="col">When</th></tr></thead>
           <tbody>
             {e.signoffs.map((s, i) => (
               <tr key={`${s.stage}-${i}`}>
@@ -148,7 +148,7 @@ export function EvidencePage({ api, token }: { api: AuditApi; token: string }) {
                   <tr key={i}>
                     <td><SeverityTag severity={f.severity} /></td>
                     <td>{f.title}<div className="dim small">{CATEGORY[f.category]}</div></td>
-                    <td>{f.status === "dismissed" ? "Dismissed by a mentor" : "Open"}</td>
+                    <td>{f.status === "dismissed" ? "Dismissed by a reviewer" : "Open"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -168,7 +168,7 @@ export function EvidencePage({ api, token }: { api: AuditApi; token: string }) {
             <p><code className="hash">{e.project.fileSha256}</code></p>
             <p className="hint">
               Ask the student for the file, then compute its fingerprint (<code>certutil -hashfile FILE SHA256</code> on Windows,{" "}
-              <code>shasum -a 256 FILE</code> on Mac or Linux). If it matches, it is the exact work the mentors reviewed.
+              <code>shasum -a 256 FILE</code> on Mac or Linux). If it matches, it is the exact work that was reviewed.
             </p>
           </>
         ) : (
@@ -176,7 +176,7 @@ export function EvidencePage({ api, token }: { api: AuditApi; token: string }) {
         )}
       </section>
 
-      <p className="dim small">This page shows results only. Source code, mentor comments and the student's answers are never published here.</p>
+      <p className="dim small">This page shows results only. Source code, reviewer comments and the student's answers are never published here.</p>
     </article>
   );
 }
