@@ -25,7 +25,7 @@ export interface AwsStarterStackProps extends cdk.StackProps {
   corsOrigins: string[];
   /** "bedrock" (default) or "heuristic" (rule-based, no model calls). */
   analyzer?: "bedrock" | "heuristic";
-  /** Bedrock model or inference profile ID used for AI Insights and the AI Judge. */
+  /** Bedrock model or inference profile ID used for AI Insights, the AI Judge, the AI Council and fix suggestions. */
   bedrockModelId?: string;
   /** Uploaded files and working data are deleted after this many days. */
   uploadRetentionDays?: number;
@@ -191,6 +191,7 @@ export class AwsStarterStack extends cdk.Stack {
     }
 
     // extract → scan → analyse → judge, each retried; any failure marks the project for attention.
+    // The same function also runs the later AI steps (verdict, council phases, fix suggestions), invoked directly by the API.
     const step = (name: string, label: string) =>
       new tasks.LambdaInvoke(this, label, {
         lambdaFunction: pipelineFn,
@@ -255,6 +256,8 @@ export class AwsStarterStack extends cdk.Stack {
         UPLOAD_BUCKET_NAME: uploadBucket.bucketName,
         AUTH_MODE: props.enableCognitoAuth ? "cognito" : "demo",
         MAX_UPLOAD_BYTES: String(maxUploadBytes),
+        // The API starts the judge's verdict, the council phases and fix suggestions here, without waiting.
+        PIPELINE_FUNCTION_NAME: pipelineFn.functionName,
       },
       logRetention: logs.RetentionDays.ONE_WEEK,
       bundling: {
@@ -266,6 +269,7 @@ export class AwsStarterStack extends cdk.Stack {
     table.grantReadWriteData(handler);
     auditTable.grantReadWriteData(handler);
     limitsTable.grantReadWriteData(handler);
+    pipelineFn.grantInvoke(handler);
     // Needed to sign upload links; the links only allow the exact key and size limit.
     uploadBucket.grantPut(handler, "uploads/*");
 
@@ -349,11 +353,14 @@ export class AwsStarterStack extends cdk.Stack {
       { path: "/projects/{id}", methods: [apigwv2.HttpMethod.GET] },
       { path: "/projects/{id}/versions", methods: [apigwv2.HttpMethod.POST] },
       { path: "/projects/{id}/answers", methods: [apigwv2.HttpMethod.POST] },
-      { path: "/projects/{id}/reviews", methods: [apigwv2.HttpMethod.POST] },
+      { path: "/projects/{id}/advance", methods: [apigwv2.HttpMethod.POST] },
+      { path: "/projects/{id}/retry", methods: [apigwv2.HttpMethod.POST] },
+      { path: "/projects/{id}/council/answers", methods: [apigwv2.HttpMethod.POST] },
       { path: "/projects/{id}/findings", methods: [apigwv2.HttpMethod.POST] },
       { path: "/projects/{id}/findings/{findingId}", methods: [apigwv2.HttpMethod.PATCH] },
-      { path: "/projects/{id}/assignments", methods: [apigwv2.HttpMethod.PUT] },
       { path: "/projects/{id}/share", methods: [apigwv2.HttpMethod.PUT, apigwv2.HttpMethod.DELETE] },
+      { path: "/projects/{id}/findings/{findingId}/suggest", methods: [apigwv2.HttpMethod.POST] },
+      { path: "/projects/{id}/human-review", methods: [apigwv2.HttpMethod.POST] },
       { path: "/projects/{id}/report", methods: [apigwv2.HttpMethod.GET] },
     ]) {
       createdRoutes.push(...api.addRoutes({ ...route, integration, ...(authorizer ? { authorizer } : {}) }));
