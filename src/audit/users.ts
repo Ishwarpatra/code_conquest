@@ -1,26 +1,26 @@
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { AuditError, forbidden, invalid } from "./errors";
-import { STAGES, type Role, type Stage, type UserProfile } from "./model";
+import type { Role, UserProfile } from "./model";
 import type { AuditStore } from "./store";
 
 export type AuthMode = "cognito" | "demo";
 
-type Seed = Pick<UserProfile, "id" | "name" | "role" | "title" | "stages">;
+type Seed = Pick<UserProfile, "id" | "name" | "role" | "title">;
 
 /**
- * Fictional people for the hackathon demo. Their roles follow the
- * proposal's suggested stage assignment.
+ * Fictional people for the hackathon demo. Reviewers can read every project
+ * and override findings; the AI Judge and AI Council make the decisions.
  */
 export const DEMO_USERS: Seed[] = [
-  { id: "demo-team-asha", name: "Asha Rao", role: "team", title: "ML Engineer, Credit Risk", stages: [] },
-  { id: "demo-team-vikram", name: "Vikram Shah", role: "team", title: "Data Scientist, HR Analytics", stages: [] },
-  { id: "demo-domain", name: "Meera Iyer", role: "reviewer", title: "Domain / Business Unit Owner", stages: [1] },
-  { id: "demo-privacy", name: "Daniel Fernandes", role: "reviewer", title: "Data Privacy and Security Officer", stages: [1] },
-  { id: "demo-legal", name: "Priya Menon", role: "reviewer", title: "Legal and Compliance Counsel", stages: [2] },
-  { id: "demo-ethics", name: "Arjun Patel", role: "reviewer", title: "Ethics and Risk Representative", stages: [2] },
-  { id: "demo-caio", name: "Kavita Nair", role: "reviewer", title: "Chief AI Officer", stages: [3] },
-  { id: "demo-advisor", name: "Sam Okafor", role: "reviewer", title: "External Advisor", stages: [3] },
-  { id: "demo-admin", name: "Rohan Das", role: "admin", title: "Platform Admin", stages: [] },
+  { id: "demo-team-asha", name: "Asha Rao", role: "team", title: "ML Engineer, Credit Risk" },
+  { id: "demo-team-vikram", name: "Vikram Shah", role: "team", title: "Data Scientist, HR Analytics" },
+  { id: "demo-domain", name: "Meera Iyer", role: "reviewer", title: "Domain / Business Unit Owner" },
+  { id: "demo-privacy", name: "Daniel Fernandes", role: "reviewer", title: "Data Privacy and Security Officer" },
+  { id: "demo-legal", name: "Priya Menon", role: "reviewer", title: "Legal and Compliance Counsel" },
+  { id: "demo-ethics", name: "Arjun Patel", role: "reviewer", title: "Ethics and Risk Representative" },
+  { id: "demo-caio", name: "Kavita Nair", role: "reviewer", title: "Chief AI Officer" },
+  { id: "demo-advisor", name: "Sam Okafor", role: "reviewer", title: "External Advisor" },
+  { id: "demo-admin", name: "Rohan Das", role: "admin", title: "Platform Admin" },
 ];
 
 type JwtContext = APIGatewayProxyEventV2["requestContext"] & {
@@ -38,7 +38,7 @@ function groupsFrom(claims: Record<string, unknown>): string[] {
 export async function seedDemoUsers(store: AuditStore, now: string): Promise<void> {
   const existing = new Set((await store.listUsers()).map((u) => u.id));
   for (const seed of DEMO_USERS) {
-    if (!existing.has(seed.id)) await store.saveUser({ ...seed, stages: [...seed.stages], createdAt: now, updatedAt: now });
+    if (!existing.has(seed.id)) await store.saveUser({ ...seed, createdAt: now, updatedAt: now });
   }
 }
 
@@ -59,7 +59,7 @@ export async function resolveActor(event: APIGatewayProxyEventV2, mode: AuthMode
     if (!seed) throw new AuditError(401, "unknown_demo_user", "That demo user does not exist.");
     const stored = await store.getUser(id);
     if (stored) return stored;
-    const user: UserProfile = { ...seed, stages: [...seed.stages], createdAt: now, updatedAt: now };
+    const user: UserProfile = { ...seed, createdAt: now, updatedAt: now };
     await store.saveUser(user);
     return user;
   }
@@ -70,7 +70,7 @@ export async function resolveActor(event: APIGatewayProxyEventV2, mode: AuthMode
   const isAdmin = groupsFrom(claims).includes("admin");
   let user = await store.getUser(sub);
   if (!user) {
-    user = { id: sub, name: "New user", role: isAdmin ? "admin" : "team", title: "", stages: [], createdAt: now, updatedAt: now };
+    user = { id: sub, name: "New user", role: isAdmin ? "admin" : "team", title: "", createdAt: now, updatedAt: now };
     await store.saveUser(user);
   } else if (isAdmin && user.role !== "admin") {
     user = { ...user, role: "admin", updatedAt: now };
@@ -88,7 +88,7 @@ export function updateOwnProfile(user: UserProfile, input: Record<string, unknow
 
 export function adminUpdateUser(actor: UserProfile, target: UserProfile, input: Record<string, unknown>, now: string): UserProfile {
   if (actor.role !== "admin") throw forbidden("Only an admin can change roles.");
-  const next = { ...target, stages: [...target.stages], updatedAt: now };
+  const next = { ...target, updatedAt: now };
   if (input.role !== undefined) {
     if (!["team", "reviewer", "admin"].includes(input.role as string)) throw invalid("Role must be team, reviewer or admin.");
     if (target.id === actor.id && input.role !== "admin") throw invalid("You can't remove your own admin role.");
@@ -98,10 +98,5 @@ export function adminUpdateUser(actor: UserProfile, target: UserProfile, input: 
     if (typeof input.title !== "string" || input.title.length > 80) throw invalid("Title must be 80 characters or fewer.");
     next.title = input.title.trim();
   }
-  if (input.stages !== undefined) {
-    if (!Array.isArray(input.stages) || input.stages.some((s) => !STAGES.includes(s as Stage))) throw invalid("Stages must be a list of 1, 2 or 3.");
-    next.stages = [...new Set(input.stages as Stage[])].sort();
-  }
-  if (next.role === "team") next.stages = [];
   return next;
 }
