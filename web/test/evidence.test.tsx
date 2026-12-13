@@ -91,7 +91,7 @@ describe("public evidence page", () => {
 });
 
 describe("student's share control", () => {
-  const user: UserProfile = { id: "demo-team-asha", name: "Asha Rao", role: "team", title: "", stages: [] };
+  const user: UserProfile = { id: "demo-team-asha", name: "Asha Rao", role: "team", title: "" };
   const base = { id: "proj-1", name: "Demand forecast", ownerId: "demo-team-asha", version: 1, status: "scored" } as Project;
 
   function renderCard(initial: Project, api: { share: () => Promise<Project>; unshare: () => Promise<Project> }) {
