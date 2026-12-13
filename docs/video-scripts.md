@@ -101,6 +101,6 @@ Set the console region to **Asia Pacific (Hyderabad) ap-south-2** first, or ever
 ## What the form needs from you
 
 - Both video links, opened in a private window first.
-- The deployed URL (`https://main.d3muswh0m64h05.amplifyapp.com` (Amplify Hosting)), tested on a phone on mobile data.
+- The deployed URL (`https://codeconquest.d3muswh0m64h05.amplifyapp.com` (Amplify Hosting)), tested on a phone on mobile data.
 - A judge login, and optionally the link to your pre-made evidence page, in the description.
 - The AI tools used: Claude Code and GitHub Copilot's coding agent.

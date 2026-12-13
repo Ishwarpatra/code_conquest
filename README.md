@@ -1,6 +1,6 @@
 # codeconquest
 
-**Live demo: [https://main.d3muswh0m64h05.amplifyapp.com](https://main.d3muswh0m64h05.amplifyapp.com)** (sign in or create an account; use made-up data only)
+**Live demo: [https://codeconquest.d3muswh0m64h05.amplifyapp.com](https://codeconquest.d3muswh0m64h05.amplifyapp.com)** (sign in or create an account; use made-up data only)
 
 **AI project audit and approval platform.** Teams upload an AI project; Amazon Bedrock analyses the actual files; an AI Judge questions where the team's claims and the code disagree and approves or rejects; an AI Council of specialist robots, sized to the project, discusses it, questions the team, debates and agrees a score out of 100. Reviewers keep read-only access and can add or dismiss findings; every AI verdict is in the audit log.
 

@@ -39,7 +39,7 @@ Public, with README (setup, tech stack, AWS services, architecture diagram).
 **AI tools used:** Claude Code (Anthropic) and GitHub Copilot's coding agent. Libraries and the starter template are listed in the README.
 
 **Login for evaluation (FILL IN after deploying):**
-- Deployed URL: https://main.d3muswh0m64h05.amplifyapp.com
+- Deployed URL: https://codeconquest.d3muswh0m64h05.amplifyapp.com
 - Judge account email: **FILL IN**
 - Judge account password: **FILL IN** (create a throwaway account just for judges; never reuse a real password)
 - Notes: use made-up details only. To try it yourself, sign up as a student, submit a file from `samples/` in the repository (start with `fixable-credit-scoring-v1.ipynb`, described as "Reported accuracy: 94%") and take it through the stages with mentor accounts. Once signed off, the student opens the Report tab and chooses "Create public evidence page"; that link works without signing in.
@@ -71,7 +71,7 @@ Only services that appear working in the video count for the breadth score, so s
 
 ## 5. Deployed URL
 
-https://main.d3muswh0m64h05.amplifyapp.com. Must work until the night of 16 December. Test it from a phone on mobile data after you submit.
+https://codeconquest.d3muswh0m64h05.amplifyapp.com. Must work until the night of 16 December. Test it from a phone on mobile data after you submit.
 
 ## Final checklist (from the handbook)
 
