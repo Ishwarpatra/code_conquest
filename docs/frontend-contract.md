@@ -28,8 +28,8 @@ These identifiers are not secrets. Never ship AWS access keys, secret keys, or o
 
 | Mode | How the caller is identified |
 | --- | --- |
-| Cognito (`-c enableCognitoAuth=true`) | `Authorization: Bearer <Cognito access token>` on every route except `/config` and `/health`. The API Gateway JWT authorizer validates it. The token's `sub` is the user ID. Members of the Cognito group `admin` are always admins. |
-| Demo (default) | `X-Demo-User: <demo user id>` from the list in `GET /config`. Anyone can act as anyone, and all callers share the data. For demos only. |
+| Cognito (CDK deployment default) | `Authorization: Bearer <Cognito access token>` on every route except `/config` and `/health`. The API Gateway JWT authorizer validates it. The token's `sub` is the user ID. Members of the Cognito group `admin` are always admins. |
+| Demo (`-c enableCognitoAuth=false`, or local dev) | `X-Demo-User: <demo user id>` from the list in `GET /config`. Anyone can act as anyone, and all callers share the data. For isolated demos only. |
 
 Roles (`team`, `reviewer`, `admin`) and reviewer titles are stored by the API, not in the token. New Cognito users start as `team` with the name "New user" and set their name with `PUT /me`; an admin sets roles.
 
@@ -77,6 +77,7 @@ Side states: `fixes_needed` (Stage 1 asked for fixes; the owner uploads a new ve
 
 - A stage opens only after the one before it passes. Stage 1 opens once every AI Judge question for the current version is answered.
 - Only reviewers assigned to the open stage can decide, once each per version. Reviewers can't review their own project.
+- Every configured checklist item must be checked before a Stage 1 pass, Stage 2 acceptance, or Stage 3 score. Fixes and rejection decisions may record unchecked items as evidence of issues found.
 - Stage 1: `pass`, or `fixes` with a list of fixes or a comment. Any `fixes` → `fixes_needed`.
 - Stage 2: `accept`, or `reject` with a non-empty `comment` (`reason_required` otherwise). Any `reject` → `rejected`.
 - Stage 3: `score` with `ratings` for every criterion as whole numbers 0–10.

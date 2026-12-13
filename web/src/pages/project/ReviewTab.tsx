@@ -177,6 +177,10 @@ function DecisionForm({ project, stage, onChange }: { project: Project; stage: S
       setError("A rejection needs a written reason. Add a short description.");
       return;
     }
+    if (["pass", "accept", "score"].includes(decision) && info.checklist.some((item) => !checklist[item.id])) {
+      setError("Confirm every checklist item before recording this decision.");
+      return;
+    }
     setBusy(decision);
     try {
       onChange(await api.review(project.id, { stage, decision, comment: comment.trim(), fixes: fixList, checklist, ...(stage === 3 ? { ratings } : {}) }));

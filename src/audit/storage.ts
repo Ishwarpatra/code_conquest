@@ -1,4 +1,4 @@
-import { GetObjectCommand, PutObjectCommand, type S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, type S3Client } from "@aws-sdk/client-s3";
 import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 
 export interface UploadTicket {
@@ -12,6 +12,7 @@ export interface UploadTicket {
 export interface FileStorage {
   createUpload(key: string, maxBytes: number): Promise<UploadTicket>;
   getBytes(key: string): Promise<Uint8Array>;
+  deleteObject(key: string): Promise<void>;
   putJson(key: string, value: unknown): Promise<void>;
   getJson<T>(key: string): Promise<T>;
 }
@@ -63,6 +64,10 @@ export class S3FileStorage implements FileStorage {
     return res.Body.transformToByteArray();
   }
 
+  async deleteObject(key: string): Promise<void> {
+    await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+  }
+
   async putJson(key: string, value: unknown): Promise<void> {
     await this.client.send(
       new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: JSON.stringify(value), ContentType: "application/json" }),
@@ -102,6 +107,10 @@ export class MemoryFileStorage implements FileStorage {
     const b = this.objects.get(key);
     if (!b) throw new Error(`No object ${key}`);
     return b;
+  }
+
+  async deleteObject(key: string) {
+    this.objects.delete(key);
   }
 
   async putJson(key: string, value: unknown) {

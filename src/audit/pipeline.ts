@@ -36,7 +36,7 @@ export interface StepState {
 
 const work = (s: StepState, name: string) => `work/${s.projectId}/v${s.version}/${name}.json`;
 
-type ScanOutput = { files: TextFile[]; scannerFindings: Omit<Finding, "id" | "version" | "status">[]; skipped: Extraction["skipped"] };
+type ScanOutput = { files: TextFile[]; description: string; scannerFindings: Omit<Finding, "id" | "version" | "status">[]; skipped: Extraction["skipped"] };
 
 async function progress(deps: PipelineDeps, s: StepState, value: number, label: string): Promise<boolean> {
   const saved = await updateProject(deps.store, s.projectId!, (p) => setProgress(p, s.version!, value, label));
@@ -70,7 +70,7 @@ export async function runStep(step: string, state: StepState, deps: PipelineDeps
       const bytes = await deps.storage.getBytes(state.key);
       let extraction: Extraction;
       try {
-        extraction = extractUpload(state.fileName!, bytes);
+        extraction = extractUpload(state.fileName!, bytes, deps.maxUploadBytes ?? EXTRACT_LIMITS.maxUploadBytes);
       } catch (error) {
         // Unreadable uploads are rejected with a clear message, not retried.
         if (error instanceof ExtractionError) return stop(deps, state, error.message);
@@ -83,22 +83,39 @@ export async function runStep(step: string, state: StepState, deps: PipelineDeps
 
     case "scan": {
       if (!(await progress(deps, state, 40, "Masking secrets and personal data"))) return { ...state, skip: true };
-      const extraction = await deps.storage.getJson<Extraction>(work(state, "extracted"));
-      const scan = scanFiles(extraction.files);
-      const skippedUnsafe = extraction.skipped.filter((s) => s.reason === "unsafe path blocked");
-      if (skippedUnsafe.length) {
-        scan.findings.push({
-          title: `Archive contained ${skippedUnsafe.length} unsafe path${skippedUnsafe.length === 1 ? "" : "s"} (blocked)`,
-          severity: "medium",
-          category: "quality",
-          evidence: { file: state.fileName!, excerpt: skippedUnsafe.slice(0, 3).map((s) => s.path).join(", ") },
-          fix: "Rebuild the archive from the project folder so it has only relative paths without '..'.",
-          source: "scanner",
-        });
+      const extractedKey = work(state, "extracted");
+      try {
+        const [extraction, project] = await Promise.all([
+          deps.storage.getJson<Extraction>(extractedKey),
+          deps.store.getProject(state.projectId!),
+        ]);
+        if (!project) return { ...state, skip: true };
+        const scan = scanFiles(extraction.files);
+        const descriptionScan = scanFiles([{ path: "project-description.txt", kind: "doc", text: project.description }]);
+        scan.findings.push(...descriptionScan.findings);
+        const skippedUnsafe = extraction.skipped.filter((s) => s.reason === "unsafe path blocked");
+        if (skippedUnsafe.length) {
+          scan.findings.push({
+            title: `Archive contained ${skippedUnsafe.length} unsafe path${skippedUnsafe.length === 1 ? "" : "s"} (blocked)`,
+            severity: "medium",
+            category: "quality",
+            evidence: { file: state.fileName!, excerpt: skippedUnsafe.slice(0, 3).map((s) => s.path).join(", ") },
+            fix: "Rebuild the archive from the project folder so it has only relative paths without '..'.",
+            source: "scanner",
+          });
+        }
+        const out: ScanOutput = {
+          files: scan.files,
+          description: descriptionScan.files[0]!.text,
+          scannerFindings: scan.findings,
+          skipped: extraction.skipped,
+        };
+        await deps.storage.putJson(work(state, "scanned"), out);
+        return state;
+      } finally {
+        // Raw extracted source is needed only between these adjacent pipeline steps.
+        await deps.storage.deleteObject(extractedKey);
       }
-      const out: ScanOutput = { files: scan.files, scannerFindings: scan.findings, skipped: extraction.skipped };
-      await deps.storage.putJson(work(state, "scanned"), out);
-      return state;
     }
 
     case "analyse": {
@@ -108,7 +125,7 @@ export async function runStep(step: string, state: StepState, deps: PipelineDeps
       // Cost control: identical files + description + analyser reuse the cached result.
       const hash = createHash("sha256")
         .update(deps.analyzer.name)
-        .update(project.description)
+        .update(scanned.description)
         .update(JSON.stringify(scanned.files))
         .digest("hex");
       const cacheKey = `cache/${hash}.json`;
@@ -116,7 +133,7 @@ export async function runStep(step: string, state: StepState, deps: PipelineDeps
       try {
         analysis = await deps.storage.getJson<AnalysisResult>(cacheKey);
       } catch {
-        analysis = await deps.analyzer.analyse({ description: project.description, files: scanned.files });
+        analysis = await deps.analyzer.analyse({ description: scanned.description, files: scanned.files });
         await deps.storage.putJson(cacheKey, analysis);
       }
       await deps.storage.putJson(work(state, "analysis"), analysis);
@@ -130,7 +147,13 @@ export async function runStep(step: string, state: StepState, deps: PipelineDeps
       const scanned = await deps.storage.getJson<ScanOutput>(work(state, "scanned"));
       const analysis = await deps.storage.getJson<AnalysisResult>(work(state, "analysis"));
       const findings = [...scanned.scannerFindings, ...analysis.findings];
-      const judgement: JudgeResult = await deps.analyzer.judge({ description: project.description, summary: analysis.summary, findings });
+      const judgement: JudgeResult = await deps.analyzer.judge({ description: scanned.description, summary: analysis.summary, findings });
+      const coverage = analysis.coverage ?? { analysedFiles: scanned.files.map((f) => f.path), truncatedFiles: [], skippedFiles: [] };
+      const filesSkipped = [
+        ...scanned.skipped,
+        ...coverage.truncatedFiles.map((path) => ({ path, reason: "Only the first 60,000 characters were sent to the analyzer." })),
+        ...coverage.skippedFiles.map((path) => ({ path, reason: "Not analyzed because the Bedrock batch limit was reached." })),
+      ];
       await updateProject(deps.store, state.projectId!, (p) =>
         completeAnalysis(
           p,
@@ -141,8 +164,8 @@ export async function runStep(step: string, state: StepState, deps: PipelineDeps
               strengths: analysis.strengths,
               logic: judgement.logic,
               conflicts: judgement.conflicts,
-              filesAnalysed: scanned.files.map((f) => f.path),
-              filesSkipped: scanned.skipped,
+              filesAnalysed: coverage.analysedFiles,
+              filesSkipped,
               analyser: deps.analyzer.name,
               analysedAt: deps.now(),
               droppedFindings: analysis.dropped,
@@ -161,6 +184,7 @@ export async function runStep(step: string, state: StepState, deps: PipelineDeps
       const parsed = state.projectId ? state : { ...state, ...parseUploadKey(state.key) };
       if (!parsed.projectId) return state;
       const cause = describeError(state.error);
+      await deps.storage.deleteObject(work(parsed, "extracted")).catch(() => undefined);
       await updateProject(deps.store, parsed.projectId, (p) =>
         failAnalysis(p, parsed.version!, `Analysis failed after retries: ${cause}. Upload again, or ask an admin to check the logs.`, deps.now()),
       );

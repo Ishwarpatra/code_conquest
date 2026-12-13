@@ -81,6 +81,11 @@ export function createProject(
   input: { name: unknown; description: unknown },
   assignments: Project["assignments"],
 ): Project {
+  for (const stage of STAGES) {
+    if (assignments[String(stage) as "1"].length === 0) {
+      throw conflict("reviewers_required", `Assign at least one reviewer to Stage ${stage} before creating a project.`);
+    }
+  }
   const name = text(input.name, "Project name", LIMITS.nameMax);
   const description = text(input.description, "Description", LIMITS.descriptionMax);
   const project: Project = {
@@ -247,6 +252,9 @@ export function submitReview(current: Project, ctx: Ctx, input: Record<string, u
   const checklist: Record<string, boolean> = {};
   const raw = (input.checklist ?? {}) as Record<string, unknown>;
   for (const item of STAGE_INFO[stage].checklist) checklist[item.id] = raw[item.id] === true;
+  if (["pass", "accept", "score"].includes(decision) && STAGE_INFO[stage].checklist.some((item) => !checklist[item.id])) {
+    throw new AuditError(400, "checklist_incomplete", `Confirm every Stage ${stage} checklist item before recording this decision.`);
+  }
 
   const p = clone(current);
   const review: Review = {
@@ -310,6 +318,7 @@ export function setAssignments(current: Project, ctx: Ctx, input: unknown, users
     if (ids === undefined) continue;
     if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) throw invalid(`Stage ${stage} must be a list of user IDs.`);
     const unique = [...new Set(ids as string[])];
+    if (unique.length === 0) throw invalid(`Stage ${stage} must have at least one reviewer.`);
     for (const id of unique) {
       const user = users.find((u) => u.id === id);
       if (!user || user.role === "team") throw invalid(`${id} is not a reviewer.`);

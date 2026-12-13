@@ -49,6 +49,10 @@ describe("safe extraction", () => {
     expect(() => extractUpload("bad.ipynb", strToU8("{oops"))).toThrow(/No readable/);
   });
 
+  it("honors a configured extraction upload limit", () => {
+    expect(() => extractUpload("a.py", new Uint8Array(1024 * 1024 + 1), 1024 * 1024)).toThrow(/larger than 1 MB/);
+  });
+
   it("refuses archives whose declared size is too large (zip bomb guard)", () => {
     const files: Record<string, Uint8Array> = {};
     const chunk = new Uint8Array(250 * 1024).fill(65);
