@@ -1,0 +1,31 @@
+This is the architecture. / A student uses the web app, and Amazon Cognito signs them in.
+Their requests go through API Gateway to a Lambda function, which stores everything in Dynamo D B.
+When they upload a file, it goes straight to S three. / S three tells Event Bridge, and Event Bridge starts a Step Functions workflow.
+The workflow runs Lambda steps, and one of them calls Amazon Bedrock for the A I analysis.
+The result is written back to Dynamo D B, and the student, the mentors, and the recruiter all read it through the same A P I.
+
+All of this is defined as code with the AWS C D K, so the whole stack deploys with one command.
+Here's the Cognito user pool and its J W T authorizer. / Here's the H T T P A P I.
+One route, the public evidence page, deliberately has *no* authorizer, because the unguessable link is its credential.
+Here's the upload bucket, which blocks public access and requires H T T P S.
+And here's the Bedrock permission, limited to invoking a model.
+
+Let me follow one upload through AWS.
+First, API Gateway. / Every route needs a Cognito sign-in token, except the public config and the evidence page.
+Here's the code behind creating a project. / It asks S three for a signed upload link that only allows this exact file name, and a size limit.
+The file has landed in S three.
+This Event Bridge rule watches for new objects in the upload folder, and starts the workflow.
+And here's the workflow running: extract the files, mask secrets and personal data, A I Insights, and A I Judge.
+I can click any step and see what went in, and what came out. // If a step fails, it's retried twice, and then the project is marked for attention.
+Each step is a Lambda function. / The extract step reads the archive in memory, with strict limits, and records a fingerprint of the file.
+The A I step calls Bedrock through the Converse A P I. / It *forces* the model to answer in a fixed structure, so the result can be checked before it is used.
+Here are this run's logs. / Here's the project in Dynamo D B, with its findings, questions, reviews, and score. / And here are the users in Cognito, including the admin group.
+
+Now the recruiter. / This request has *no* authorization header at all, and it still works, because it's the one public route.
+The code looks the link up, and builds the response from a fixed list of fields. // Code, comments, and answers are simply not on that list, so they can't leak.
+When the student switches it off, the same request returns *not found*.
+
+Finally, limits. / API Gateway throttles the whole A P I, with tighter limits on the two routes that start an A I analysis, and on the public page.
+Inside the app, each user is limited to ten submissions a day, because each one costs a Bedrock call.
+Those counters live in a small Dynamo D B table that deletes each count automatically when its time window ends. // It does the job a cache like Redis would, without a server to pay for.
+Uploads are size-limited and deleted after thirty days, the buckets are private, and the A I never has the power to approve anything. // *People* do.

@@ -14,7 +14,7 @@ The service-specific limits below are not a universal project cost estimate. AWS
 - **DynamoDB:** AWS lists an Always Free allowance of up to 25 GB of storage and 25 provisioned read and write capacity units. This stack defaults to provisioned billing with 1 RCU and 1 WCU. The allowance is shared with other account tables; traffic beyond provisioned capacity can be throttled, while capacity above applicable free limits may be billed on a Paid plan.
 - **API Gateway:** AWS lists 1 million HTTP API calls per month for up to 12 months for eligible new customers. This is not a permanent always-free allowance. AWS says Free account plans activate only Always Free offers, so verify whether API Gateway is available under the account's selected plan or uses credits.
 - **Cognito:** The service is optional and disabled by default. Check current MAU and feature allowances, plus email-delivery behavior, for the target account and Region.
-- **Hosting:** The stack hosts the frontend on a private S3 bucket behind CloudFront (see below). Turn it off with `-c enableWebHosting=false` to host elsewhere.
+- **Hosting:** By default the stack can host the frontend on a private S3 bucket behind CloudFront (see below), which needs a verified AWS account. The live demo uses `-c enableWebHosting=false` and AWS Amplify Hosting instead (its free tier covers a small static site).
 
 ## codeconquest audit platform resources
 

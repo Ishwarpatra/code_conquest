@@ -34,12 +34,12 @@ Public, with README (setup, tech stack, AWS services, architecture diagram).
 - Public evidence page: opt-in, revocable, allow-listed and masked; a new upload or switching it off stops the old link at once.
 - Report with score breakdown, findings, Q&A, decision history and audit log, printable to PDF.
 
-**AWS services used:** CloudFront, S3, Cognito, API Gateway (HTTP API), Lambda, EventBridge, Step Functions, Bedrock, DynamoDB.
+**AWS services used:** Amplify Hosting, S3, Cognito, API Gateway (HTTP API), Lambda, EventBridge, Step Functions, Bedrock, DynamoDB.
 
 **AI tools used:** Claude Code (Anthropic) and GitHub Copilot's coding agent. Libraries and the starter template are listed in the README.
 
 **Login for evaluation (FILL IN after deploying):**
-- Deployed URL: **FILL IN**
+- Deployed URL: https://main.d3muswh0m64h05.amplifyapp.com
 - Judge account email: **FILL IN**
 - Judge account password: **FILL IN** (create a throwaway account just for judges; never reuse a real password)
 - Notes: use made-up details only. To try it yourself, sign up as a student, submit a file from `samples/` in the repository (start with `fixable-credit-scoring-v1.ipynb`, described as "Reported accuracy: 94%") and take it through the stages with mentor accounts. Once signed off, the student opens the Report tab and chooses "Create public evidence page"; that link works without signing in.
@@ -64,14 +64,14 @@ Suggested flow (matches the demo script in the README):
 
 Handbook structure, mapped to this project:
 1. **Architecture diagram** (the one in the README) and a line on why each service is there.
-2. **One real request followed through the services:** upload in the app, then in the console: S3 object under `uploads/`, EventBridge rule match, Step Functions execution with each step green, CloudWatch logs of the pipeline Lambda, Bedrock call in the Lambda code, the DynamoDB item with findings, and the Cognito user. Then the recruiter's request: the CloudFront distribution serving the app, and the `GET /public/evidence/{token}` route, which is the only API Gateway route with no authorizer.
+2. **One real request followed through the services:** upload in the app, then in the console: S3 object under `uploads/`, EventBridge rule match, Step Functions execution with each step green, CloudWatch logs of the pipeline Lambda, Bedrock call in the Lambda code, the DynamoDB item with findings, and the Cognito user. Then the recruiter's request: the Amplify Hosting app serving the web app, and the `GET /public/evidence/{token}` route, which is the only API Gateway route with no authorizer.
 3. **Code and console for each service.** Show `infra/lib/aws-starter-stack.ts` (the stack), `src/audit/bedrock.ts` (Converse call with forced tool use), `src/audit/pipeline.ts` (steps and the file hash), `src/audit/api.ts` (routes and role checks) and `src/audit/evidence.ts` (the allow-list for the public page).
 
 Only services that appear working in the video count for the breadth score, so show each of the nine.
 
 ## 5. Deployed URL
 
-**FILL IN**. Must work until the night of 16 December. Test it from a phone on mobile data after you submit.
+https://main.d3muswh0m64h05.amplifyapp.com. Must work until the night of 16 December. Test it from a phone on mobile data after you submit.
 
 ## Final checklist (from the handbook)
 

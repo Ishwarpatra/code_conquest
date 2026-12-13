@@ -1,5 +1,7 @@
 # codeconquest
 
+**Live demo: [https://main.d3muswh0m64h05.amplifyapp.com](https://main.d3muswh0m64h05.amplifyapp.com)** (sign in or create an account; use made-up data only)
+
 **Verified proof of work for students.** Students can do real work but can't show it in a way others trust. codeconquest lets a student upload a project; Amazon Bedrock reads the actual files; an AI Judge questions where their claims and the code disagree; then mentors take it through three stages (fix, accept or reject, full review with a score out of 100). Once it is signed off, the student can switch on a **public evidence page** that a recruiter opens with no account: the score, who signed it off, what the AI found, and a SHA-256 fingerprint of the exact file that was reviewed. AI assists, mentors decide.
 
 | Who | What they get |
@@ -8,7 +10,7 @@
 | **Mentor** | An evidence-backed checklist and a score, instead of reading every file. |
 | **Recruiter** | A read-only page they can trust, with no sign-up and no source code exposed. |
 
-Built on the AWS Serverless Starter: TypeScript, AWS CDK, API Gateway HTTP API, Lambda, DynamoDB, S3, Step Functions, Bedrock, CloudFront and Cognito-authenticated deployment by default, with a React frontend in [`web/`](web/README.md).
+Built on the AWS Serverless Starter: TypeScript, AWS CDK, API Gateway HTTP API, Lambda, DynamoDB, S3, EventBridge, Step Functions, Bedrock and Cognito-authenticated deployment by default, with a React frontend in [`web/`](web/README.md). The live app is hosted on AWS Amplify Hosting; the stack also includes an optional CloudFront and private-bucket hosting path (`enableWebHosting`) that needs a verified AWS account.
 
 **Nothing deploys automatically.** Installing, testing, running locally and `cdk synth` don't create AWS resources. `cdk bootstrap` and `cdk deploy` are explicit, owner-run AWS actions.
 
@@ -29,7 +31,7 @@ See [`docs/frontend-contract.md`](docs/frontend-contract.md) for the API and rul
 
 - **Backend:** TypeScript on Node.js 22 Lambda functions, AWS SDK v3, `fflate` for safe in-memory archive reading.
 - **Infrastructure:** AWS CDK v2 (TypeScript), one stack, everything defined in [`infra/lib/aws-starter-stack.ts`](infra/lib/aws-starter-stack.ts).
-- **Frontend:** React 19, Vite, TypeScript, AWS Amplify Auth library (Cognito sign-in only), hosted on S3 behind CloudFront.
+- **Frontend:** React 19, Vite, TypeScript, AWS Amplify Auth library (Cognito sign-in only), hosted on AWS Amplify Hosting.
 - **Tests:** Vitest (backend) and Vitest with Testing Library (frontend flows against the real handler).
 - **Tooling:** pnpm workspaces, `tsx` for the local API.
 
@@ -42,7 +44,7 @@ Each one does a job in the request-to-result flow below.
 | **Amazon Cognito** | Sign-in, JWT authorizer for the API, `admin` group for managing roles. |
 | **Amazon API Gateway (HTTP API)** | The HTTPS entry point for the web app; validates the Cognito JWT before the Lambda runs. |
 | **AWS Lambda** | API handler (routes, role and stage rules) and the pipeline steps (extract, scan, analyse, judge). |
-| **Amazon CloudFront** | Serves the web app over HTTPS from a private S3 bucket (origin access control, TLS 1.2+, security headers). This is the deployed URL, and the page a recruiter opens. |
+| **AWS Amplify Hosting** | Serves the web app over HTTPS. This is the live URL, and the page a recruiter opens. (The stack can instead use CloudFront with a private S3 bucket, `enableWebHosting`, which needs a verified AWS account.) |
 | **Amazon S3** | Two private buckets: size-limited presigned uploads, masked work data and analysis cache (lifecycle rules delete them after 30 days), and the web app's static files. |
 | **Amazon EventBridge** | Turns the S3 "Object Created" event into the start of an analysis. |
 | **AWS Step Functions** | Runs the analysis as retried steps with a failure path that flags the project for attention. |
@@ -53,9 +55,9 @@ Each one does a job in the request-to-result flow below.
 
 ```mermaid
 flowchart LR
-    RECRUITER[Recruiter<br/>no account] --> CF[CloudFront + private S3<br/>React web app]
-    STUDENT[Student or mentor] --> CF
-    CF --> WEB
+    RECRUITER[Recruiter<br/>no account] --> AMP[AWS Amplify Hosting<br/>React web app]
+    STUDENT[Student or mentor] --> AMP
+    AMP --> WEB
     RECRUITER -->|GET /public/evidence/token<br/>no sign-in, allow-listed and masked| API
     subgraph A[1. Auth and upload]
       WEB[React web app] -->|Sign in| COG[Cognito]
@@ -92,7 +94,7 @@ flowchart LR
     EVIDENCE --> API
 ```
 
-One real request, end to end: the student uploads a notebook (`POST /projects` returns a presigned URL, the browser uploads to S3), S3 emits an event, EventBridge starts Step Functions, Lambda extracts and masks the files and records the file's SHA-256, Bedrock produces findings and the AI Judge's questions, DynamoDB records the results, and the web app polls the project until it is ready for mentors. After sign-off, `PUT /projects/{id}/share` creates an unguessable link; a recruiter opens it through CloudFront and API Gateway calls Lambda, which reads DynamoDB and returns only the allow-listed, masked summary. More detail is in [`architecture.md`](architecture.md).
+One real request, end to end: the student uploads a notebook (`POST /projects` returns a presigned URL, the browser uploads to S3), S3 emits an event, EventBridge starts Step Functions, Lambda extracts and masks the files and records the file's SHA-256, Bedrock produces findings and the AI Judge's questions, DynamoDB records the results, and the web app polls the project until it is ready for mentors. After sign-off, `PUT /projects/{id}/share` creates an unguessable link; a recruiter opens the web app from Amplify Hosting and API Gateway calls Lambda, which reads DynamoDB and returns only the allow-listed, masked summary. More detail is in [`architecture.md`](architecture.md).
 
 ## Prerequisites
 
@@ -150,7 +152,7 @@ The frontend's flow tests drive the UI against the real backend handler in memor
    AWS_PROFILE=your-profile AWS_REGION=your-region pnpm cdk:deploy
    ```
 
-   If the account hasn't been bootstrapped for CDK in that Region, run `pnpm exec cdk bootstrap aws://ACCOUNT_ID/REGION --profile your-profile` first. The CloudFront address is added to the API and upload-bucket CORS allowlists for you, so no `corsOrigins` is needed.
+   If the account hasn't been bootstrapped for CDK in that Region, run `pnpm exec cdk bootstrap aws://ACCOUNT_ID/REGION --profile your-profile` first. With `enableWebHosting` the CloudFront address is added to the API and upload-bucket CORS allowlists for you. If you host the frontend elsewhere (for example Amplify Hosting), deploy with `-c enableWebHosting=false -c corsOrigins=https://your-site` so the API and uploads accept it.
 4. Publish the web app. Put the stack outputs in `web/.env.local` (`VITE_API_BASE_URL` = `ApiUrl`, `VITE_AUTH_ENABLED=true`, `VITE_COGNITO_USER_POOL_ID`, `VITE_COGNITO_APP_CLIENT_ID`, `VITE_AWS_REGION`; see [`web/README.md`](web/README.md)), then build and upload it:
 
    ```bash
@@ -166,8 +168,8 @@ The frontend's flow tests drive the UI against the real backend handler in memor
 | Option | Default | Effect |
 | --- | --- | --- |
 | `enableCognitoAuth` | `true` | Adds a Cognito user pool, JWT authorizer and `admin` group. Set explicitly to `false` only for an isolated demo; demo mode allows role impersonation and is not secure. |
-| `enableWebHosting` | `true` | Creates the private web bucket and CloudFront distribution. Set `false` to host the frontend elsewhere. |
-| `corsOrigins` | `http://localhost:5173` | Extra exact origins allowed by the API and the upload bucket. The CloudFront address is always added. |
+| `enableWebHosting` | `true` | Creates the private web bucket and CloudFront distribution (needs a verified AWS account). Set `false` to host the frontend elsewhere; the live demo uses `false` with Amplify Hosting. |
+| `corsOrigins` | `http://localhost:5173` | Extra exact origins allowed by the API and the upload bucket. With `enableWebHosting`, the CloudFront address is added too. |
 | `analyzer` | `bedrock` | `heuristic` uses the rule-based analyser and makes no model calls. |
 | `bedrockModelId` | `global.anthropic.claude-haiku-5-5` | Any Bedrock model or inference profile ID that supports tool use in the Converse API. |
 | `uploadRetentionDays` | `30` | Uploads, extracted text and cached results are deleted after this many days. |
@@ -192,7 +194,7 @@ Sign out and in again so the token carries the group. As admin, set other people
 
 - Role-based access: students see only their own projects (others get 404); mentors and admins see all.
 - The one public route, `GET /public/evidence/{token}`, is opt-in per project and only for a fully signed-off version. The token is 128+ bits of randomness compared in constant time; unknown, wrong, revoked and stale links all return the same 404, so links can't be probed. Responses are `no-store` and `noindex`, and the page copies only allow-listed fields (tested in `test/audit-evidence.test.ts`). The token sits in the URL fragment of the web link, so it is never sent in a `Referer` header.
-- The web bucket is private; only CloudFront can read it, over HTTPS (TLS 1.2+) with security headers.
+- Static hosting is HTTPS only. With `enableWebHosting` the web bucket is private and only CloudFront can read it (TLS 1.2+, security headers).
 - Use made-up data in demos: no real personal, medical or payment data. The samples are synthetic, and the scanner masks anything that looks real.
 - Encryption in transit (HTTPS only; the bucket denies non-TLS requests) and at rest (S3-managed keys, and DynamoDB's default encryption).
 - An audit log records every upload, analysis, answer, decision, finding override and reassignment.

@@ -337,6 +337,7 @@ export class AwsStarterStack extends cdk.Stack {
       "GET /public/evidence/{token}": { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 },
     };
 
+    const createdRoutes: apigwv2.HttpRoute[] = [];
     for (const route of [
       { path: "/health", methods: [apigwv2.HttpMethod.GET] },
       { path: "/items", methods: [apigwv2.HttpMethod.GET, apigwv2.HttpMethod.POST] },
@@ -355,14 +356,17 @@ export class AwsStarterStack extends cdk.Stack {
       { path: "/projects/{id}/share", methods: [apigwv2.HttpMethod.PUT, apigwv2.HttpMethod.DELETE] },
       { path: "/projects/{id}/report", methods: [apigwv2.HttpMethod.GET] },
     ]) {
-      api.addRoutes({ ...route, integration, ...(authorizer ? { authorizer } : {}) });
+      createdRoutes.push(...api.addRoutes({ ...route, integration, ...(authorizer ? { authorizer } : {}) }));
     }
     // Public, non-sensitive settings (auth mode, limits, scoring criteria).
-    api.addRoutes({ path: "/config", methods: [apigwv2.HttpMethod.GET], integration });
+    createdRoutes.push(...api.addRoutes({ path: "/config", methods: [apigwv2.HttpMethod.GET], integration }));
     // A student's opt-in evidence page, opened by a recruiter with no account. Deliberately has no
     // authorizer: the unguessable token in the path is the credential, and the handler returns only
     // an allow-listed, masked summary (see src/audit/evidence.ts).
-    api.addRoutes({ path: "/public/evidence/{token}", methods: [apigwv2.HttpMethod.GET], integration });
+    createdRoutes.push(...api.addRoutes({ path: "/public/evidence/{token}", methods: [apigwv2.HttpMethod.GET], integration }));
+    // The stage's per-route throttles name routes, and CloudFormation rejects a stage that names a route
+    // which does not exist yet ("Unable to find Route by key"), so the stage must wait for every route.
+    for (const route of createdRoutes) stage.addDependency(route.node.defaultChild as cdk.CfnResource);
 
     if (props.monthlyBudgetUsd && props.budgetEmail) {
       const alert = (type: "ACTUAL" | "FORECASTED", threshold: number) => ({

@@ -1,0 +1,28 @@
+Students can do real work, but it's hard to show it in a way that other people *trust*. // A recruiter can't tell if a project is real, or if anyone qualified has looked at it.
+This is code conquest. / It turns a student project into proof that a recruiter can *check* for themselves.
+
+I'm signed in as a student. / I'll submit a project, a credit scoring notebook.
+I give it a name, say what it does, and upload the file.
+My description says it reaches *ninety-four percent* accuracy. / That claim matters in a moment.
+The platform never runs my code. // It only *reads* it, and it masks anything that looks like a secret, or personal data, before any A I model sees it.
+Behind this progress bar is a workflow on AWS. / I'll show it in the second video.
+
+Here are the findings. / Each one points to a file, explains the problem, and suggests a fix.
+These are suggestions, *not* a verdict. // A mentor can override any of them.
+Now the A I Judge. / It noticed that my description claims ninety-four percent accuracy, and it's asking me to back that up.
+I'll answer its questions honestly.
+
+Now I'm a mentor, in a second window. // The project is waiting for my review.
+The code has a problem, so I'll *request fixes*.
+Back as the student, I fix it and upload a new version.
+The A I checks the new version, and the mentors review it again.
+There are three review stages, and a *person* makes every decision. // Here, the score lands in the approved range.
+
+The student can now create a public evidence page. / It's off by default, and only the student can switch it on.
+This is what a recruiter sees, with no account, and no login.
+The score, and how it was reached. / Which mentors signed it off. / What the A I found. / And a fingerprint of the exact file that was reviewed.
+It does *not* show the source code, the mentors' private comments, or the student's answers.
+A recruiter can ask the student for the file, and check the fingerprint themselves. // If it matches, it's the exact work the mentors reviewed.
+And the student can take it back at any time. // The link stops working *immediately*.
+
+So: the A I assists, mentors *decide*, and the proof is something anyone can check. // Everything in this demo is made-up sample data.

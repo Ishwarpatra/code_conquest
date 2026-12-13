@@ -2,7 +2,7 @@
 
 ## Product boundary
 
-codeconquest turns a student's project into proof others can trust. It is built on this serverless starter: the starter's `/health` and `/items` routes remain as a minimal example; the platform adds projects, analysis, the AI Judge, three-stage mentor review, reports and an opt-in public evidence page. The React frontend lives in `web/` and is hosted on a private S3 bucket behind CloudFront.
+codeconquest turns a student's project into proof others can trust. It is built on this serverless starter: the starter's `/health` and `/items` routes remain as a minimal example; the platform adds projects, analysis, the AI Judge, three-stage mentor review, reports and an opt-in public evidence page. The React frontend lives in `web/` and is hosted on AWS Amplify Hosting (the stack can alternatively host it on a private S3 bucket behind CloudFront).
 
 Three people use it: a **student** who submits work, **mentors** who sign it off, and a **recruiter** who opens the student's evidence link with no account.
 
@@ -10,9 +10,9 @@ Three people use it: a **student** who submits work, **mentors** who sign it off
 
 ```mermaid
 flowchart LR
-    RECRUITER[Recruiter<br/>no account] --> CF[CloudFront + private S3<br/>React web app]
-    STUDENT[Student or mentor] --> CF
-    CF --> WEB
+    RECRUITER[Recruiter<br/>no account] --> AMP[AWS Amplify Hosting<br/>React web app]
+    STUDENT[Student or mentor] --> AMP
+    AMP --> WEB
     RECRUITER -->|GET /public/evidence/token<br/>no sign-in, allow-listed and masked| API
     subgraph A[1. Auth and upload]
       WEB[React web app] -->|Sign in| COG[Cognito]
@@ -54,7 +54,7 @@ flowchart LR
 3. The upload's EventBridge event starts the state machine: **start → extract → scan → analyse → judge**. Each task is retried; a catch runs **fail**, which marks the project for attention with a message.
 4. Each step updates `status`, `progress` and `progressLabel`, which the web app polls. Unmasked extracted text is deleted immediately after the scan; masked text and model results live in S3 under `work/`, and a content-hash cache under `cache/` reuses results for unchanged inputs. The project description is scanned and masked before model calls too.
 5. Mentors submit decisions through the API, which enforces stage order and every other rule atomically.
-6. Once a project is `scored`, the student can call `PUT /projects/{id}/share`. That stores an unguessable token on the project, tied to the signed-off version. The recruiter's browser loads the app from CloudFront and calls the one unauthenticated route, `GET /public/evidence/{token}`.
+6. Once a project is `scored`, the student can call `PUT /projects/{id}/share`. That stores an unguessable token on the project, tied to the signed-off version. The recruiter's browser loads the app from Amplify Hosting and calls the one unauthenticated route, `GET /public/evidence/{token}`.
 
 ## Public evidence page
 
