@@ -1,27 +1,29 @@
-export const TITLE_MIN = 1;
-export const TITLE_MAX = 160;
+export const NAME_MAX = 120;
+export const DESCRIPTION_MAX = 4000;
 
-export type TitleCheck =
-  | { ok: true; value: string }
-  | { ok: false; value: string; message: string };
+export function checkProjectName(raw: string): string | null {
+  const v = raw.trim();
+  if (!v) return "Give the project a name.";
+  if (v.length > NAME_MAX) return `Keep the name to ${NAME_MAX} characters.`;
+  return null;
+}
 
-/**
- * Mirrors the backend rule exactly: the title is trimmed, then its
- * JavaScript string length must be 1 to 160. Using the same measure means
- * the form never accepts a title that the API would reject.
- */
-export function checkTitle(raw: string): TitleCheck {
-  const value = raw.trim();
-  if (value.length < TITLE_MIN) return { ok: false, value, message: "Enter a title." };
-  if (value.length > TITLE_MAX) {
-    const over = value.length - TITLE_MAX;
-    return {
-      ok: false,
-      value,
-      message: `Keep the title to ${TITLE_MAX} characters. Remove ${over} character${over === 1 ? "" : "s"}.`,
-    };
-  }
-  return { ok: true, value };
+export function checkDescription(raw: string): string | null {
+  const v = raw.trim();
+  if (v.length < 20) return "Describe what the project does in at least a sentence (20+ characters). The AI Judge checks these claims against the code.";
+  if (v.length > DESCRIPTION_MAX) return `Keep the description to ${DESCRIPTION_MAX} characters.`;
+  return null;
+}
+
+export const ACCEPTED_UPLOADS = [".zip", ".tar.gz", ".tgz", ".ipynb", ".py", ".r", ".sql", ".js", ".ts", ".java", ".scala", ".go", ".md", ".txt", ".json", ".yaml", ".yml", ".toml", ".cfg", ".ini"];
+
+export function checkUpload(file: File | null, maxBytes: number): string | null {
+  if (!file) return "Choose a file to upload.";
+  const name = file.name.toLowerCase();
+  if (!ACCEPTED_UPLOADS.some((ext) => name.endsWith(ext))) return "Upload a .zip, .tar.gz, .ipynb or a single source file.";
+  if (file.size === 0) return "That file is empty.";
+  if (file.size > maxBytes) return `That file is ${(file.size / 1048576).toFixed(1)} MB; the limit is ${Math.round(maxBytes / 1048576)} MB. Leave datasets and model weights out.`;
+  return null;
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

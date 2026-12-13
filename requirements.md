@@ -2,29 +2,28 @@
 
 ## Goal
 
-Provide a forkable, AWS-ready TypeScript starter repository for web projects across different domains.
+codeconquest: a platform that checks AI projects for feasibility, business value, real-world validity, privacy, ethics and legal compliance before they go live, by reviewing the actual project files, questioning the team, giving fixes first, and recording who decided what and why. Built on a forkable, AWS-ready TypeScript serverless starter.
 
-## Required in this repository
+## In scope
 
-- AWS CDK infrastructure using TypeScript.
-- AWS Lambda HTTP API handler and API Gateway HTTP API.
-- DynamoDB with conservative, cost-aware defaults and documented trade-offs.
-- Optional Cognito authentication, with instructions for enabling and connecting it.
-- Local development and tests that do not require deploying AWS resources.
-- Clear configuration, environment, API, deployment, and cleanup documentation.
-- AWS deployment must be an explicit user-run action. Do not create AWS resources automatically.
+- AWS CDK infrastructure in TypeScript: API Gateway HTTP API, Lambda, DynamoDB, S3, Step Functions, EventBridge, Bedrock, optional Cognito.
+- Upload of `.zip`, `.tar.gz`, `.ipynb` and source files with safe, read-only extraction.
+- Secret and personal-data masking before model calls.
+- AI Insights and AI Judge with validated structured output, and a heuristic fallback.
+- Three-stage human review: fixes; accept or reject with a reason; full review and score out of 100.
+- Roles: project team, reviewers, admin. Demo role picker, and Cognito sign-in with an `admin` group.
+- Audit log, report, and a stated deletion rule for uploads.
+- React + TypeScript + Vite frontend; local development without AWS; automated tests.
+- AWS deployment remains an explicit owner-run action.
 
-## Explicitly out of scope for this work
+## Out of scope (future)
 
-- Implementing the frontend; the user said that frontend work is being built in parallel.
-- Creating AWS accounts, configuring credentials, running `cdk bootstrap`, or deploying stacks.
-- Choosing a specific project domain or data model beyond a replaceable `items` example.
+- GitHub import, custom checklists per industry, monitoring after approval, notifications.
+- Certifying legal compliance: the platform supports checks and records decisions; people decide.
 
 ## Defaults and constraints
 
-- TypeScript and Node.js for Lambda and infrastructure.
-- DynamoDB provisioned mode at 1 RCU and 1 WCU by default; document on-demand as a trade-off for variable demand.
-- Cognito disabled by default and enabled only by an explicit CDK context flag.
-- No Aurora, RDS, EC2, ECS, NAT gateway, or optional AI services in the starter baseline.
-- API outputs and an integration contract must be ready for the separate frontend.
-- The accepted visual direction is Cloud Field Guide, but no user-facing frontend is part of this implementation.
+- Starter items table: provisioned 1 RCU / 1 WCU. Audit table: on-demand.
+- Default model `global.anthropic.claude-haiku-5-5`, overridable with `-c bedrockModelId`.
+- Uploads up to 20 MB; uploaded files deleted after 30 days.
+- No Aurora, RDS, EC2, ECS or NAT gateway.

@@ -2,7 +2,7 @@
   "name": "aws-serverless-starter",
   "version": "0.1.0",
   "private": true,
-  "description": "A free-tier-aware AWS serverless starter using TypeScript, CDK, Lambda, API Gateway, and DynamoDB.",
+  "description": "codeconquest: an AI project audit and approval platform on AWS (Lambda, API Gateway, DynamoDB, S3, Step Functions, Bedrock, optional Cognito), built on a free-tier-aware serverless starter.",
   "packageManager": "pnpm@11.25.0",
   "engines": {
     "node": ">=20"
@@ -10,6 +10,7 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
+    "dev:api": "tsx scripts/dev-api.ts",
     "typecheck": "tsc --noEmit",
     "cdk": "cdk",
     "cdk:synth": "cdk synth",
@@ -18,10 +19,14 @@
     "cdk:destroy": "cdk destroy"
   },
   "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "3.1189.0",
     "@aws-sdk/client-dynamodb": "3.1189.0",
+    "@aws-sdk/client-s3": "3.1189.0",
     "@aws-sdk/lib-dynamodb": "3.1189.0",
+    "@aws-sdk/s3-presigned-post": "3.1189.0",
     "aws-cdk-lib": "2.279.0",
-    "constructs": "10.8.1"
+    "constructs": "10.8.1",
+    "fflate": "0.8.4"
   },
   "devDependencies": {
     "@types/aws-lambda": "8.10.165",

@@ -12,6 +12,12 @@ const corsOrigins = typeof corsContext === "string"
   ? corsContext.split(",").map((origin: string) => origin.trim()).filter(Boolean)
   : ["http://localhost:5173"];
 
+const analyzerContext = app.node.tryGetContext("analyzer");
+const analyzer = analyzerContext === "heuristic" ? "heuristic" : "bedrock";
+const bedrockModelId = app.node.tryGetContext("bedrockModelId") as string | undefined;
+const uploadRetentionDays = Number(app.node.tryGetContext("uploadRetentionDays") ?? 30);
+const maxUploadMb = Number(app.node.tryGetContext("maxUploadMb") ?? 20);
+
 const account = process.env.CDK_DEFAULT_ACCOUNT;
 const region = process.env.CDK_DEFAULT_REGION;
 
@@ -20,6 +26,10 @@ new AwsStarterStack(app, "AwsServerlessStarterStack", {
   enableCognitoAuth,
   billingMode,
   corsOrigins,
+  analyzer,
+  bedrockModelId,
+  uploadRetentionDays,
+  maxUploadMb,
 });
 
 app.synth();

@@ -1,66 +1,258 @@
-import { useEffect } from "react";
-import type { ItemsApi } from "./api/types";
+import { useCallback, useEffect, useState } from "react";
+import type { AuditApi } from "./api/client";
+import { ApiError, messageFrom } from "./api/errors";
+import type { PlatformConfig, UserProfile } from "./api/types";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
 import type { AuthService } from "./auth/types";
-import { AuthScreen } from "./components/AuthScreen";
 import { Header } from "./components/Header";
-import { ItemsPage } from "./components/ItemsPage";
-import { Spinner } from "./components/ui";
+import { Landing } from "./components/Landing";
+import { ProfileSetup } from "./components/ProfileSetup";
+import { Notice, Spinner } from "./components/ui";
+import { AdminPage } from "./pages/AdminPage";
+import { Dashboard } from "./pages/Dashboard";
+import { ProjectPage } from "./pages/ProjectPage";
+import { useRoute } from "./router";
+import { demoIdentity } from "./session/demoIdentity";
+import { SessionProvider, useSession, type SessionValue } from "./session/Session";
 
-export function App({ api, auth }: { api: ItemsApi; auth: AuthService }) {
+export interface AppProps {
+  api: AuditApi;
+  auth: AuthService;
+}
+
+export function App({ api, auth }: AppProps) {
   return (
     <AuthProvider service={auth}>
-      <Shell api={api} />
+      <Root api={api} />
     </AuthProvider>
   );
 }
 
-function Shell({ api }: { api: ItemsApi }) {
-  const { state, signOut } = useAuth();
+function Root({ api }: { api: AuditApi }) {
+  const auth = useAuth();
+  const mode: "demo" | "cognito" = auth.service.enabled ? "cognito" : "demo";
+  const [config, setConfig] = useState<PlatformConfig | null>(null);
+  const [configError, setConfigError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [demoId, setDemoId] = useState<string | null>(() => (mode === "demo" ? demoIdentity.get() : null));
+  const [notice, setNotice] = useState<string | undefined>();
 
-  // A signed-out screen should never keep a link to someone's item.
   useEffect(() => {
-    if (state.status === "signedOut") clearItemRoute();
-  }, [state.status]);
+    const controller = new AbortController();
+    setConfigError(null);
+    api
+      .config(controller.signal)
+      .then(setConfig)
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setConfigError(messageFrom(error));
+      });
+    return () => controller.abort();
+  }, [api, attempt]);
+
+  const chooseDemo = useCallback((id: string | null, message?: string) => {
+    demoIdentity.set(id);
+    setDemoId(id);
+    setNotice(message);
+    if (window.location.hash) window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  }, []);
+
+  const signOut = auth.signOut;
+  const leave = useCallback(
+    (message?: string) => {
+      if (mode === "demo") {
+        chooseDemo(null, message);
+        return;
+      }
+      if (window.location.hash) window.history.replaceState(null, "", window.location.pathname);
+      void signOut(message);
+    },
+    [mode, chooseDemo, signOut],
+  );
+
+  if (configError) {
+    return (
+      <Frame>
+        <div className="center-stage narrow">
+          <Notice
+            tone="error"
+            title="Can't reach the codeconquest API"
+            action={
+              <button type="button" className="btn btn-sm" onClick={() => setAttempt((n) => n + 1)}>
+                Try again
+              </button>
+            }
+          >
+            {configError}
+          </Notice>
+        </div>
+      </Frame>
+    );
+  }
+
+  if (!config || auth.state.status === "loading") {
+    return (
+      <Frame>
+        <div className="center-stage">
+          <Spinner label="Loading…" />
+          <p className="dim">Loading…</p>
+        </div>
+      </Frame>
+    );
+  }
+
+  const mismatch =
+    config.authMode !== mode ? (
+      <Notice tone="warning" title="Sign-in settings don't match the backend">
+        The API is in {config.authMode === "demo" ? "demo" : "Cognito"} mode but this frontend has VITE_AUTH_ENABLED=
+        {mode === "cognito" ? "true" : "false"}. Set them to match, or requests will be refused.
+      </Notice>
+    ) : null;
+
+  if (mode === "demo" && !demoId) {
+    return (
+      <Frame>
+        {mismatch}
+        <Landing mode="demo" config={config} onPickDemo={(id) => chooseDemo(id)} notice={notice} />
+      </Frame>
+    );
+  }
+  if (mode === "cognito" && auth.state.status !== "signedIn") {
+    const n = auth.state.status === "signedOut" ? auth.state.notice : undefined;
+    return (
+      <Frame>
+        {mismatch}
+        <Landing mode="cognito" config={config} notice={n} />
+      </Frame>
+    );
+  }
+
+  const identityKey = mode === "demo" ? demoId! : auth.state.status === "signedIn" ? auth.state.user.id : "";
+  // Keyed by identity: switching users drops all state from the previous one.
+  return <SessionGate key={identityKey} api={api} config={config} mode={mode} leave={leave} mismatch={mismatch} />;
+}
+
+function SessionGate({
+  api,
+  config,
+  mode,
+  leave,
+  mismatch,
+}: {
+  api: AuditApi;
+  config: PlatformConfig;
+  mode: "demo" | "cognito";
+  leave: SessionValue["leave"];
+  mismatch: React.ReactNode;
+}) {
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .me(controller.signal)
+      .then(setUser)
+      .catch((e: unknown) => {
+        if (controller.signal.aborted) return;
+        const err = e instanceof ApiError ? e : new ApiError(0, "unknown", messageFrom(e));
+        if (err.code === "unknown_demo_user" || err.code === "demo_user_required") leave(err.message);
+        else if (err.isUnauthorized) leave("Your session ended. Sign in again to continue.");
+        else setError(err);
+      });
+    return () => controller.abort();
+  }, [api, attempt, leave]);
+
+  if (error) {
+    return (
+      <Frame>
+        <div className="center-stage narrow">
+          <Notice
+            tone="error"
+            title="Couldn't load your profile"
+            action={
+              <button type="button" className="btn btn-sm" onClick={() => { setError(null); setAttempt((n) => n + 1); }}>
+                Try again
+              </button>
+            }
+          >
+            {error.message}
+          </Notice>
+        </div>
+      </Frame>
+    );
+  }
+  if (!user) {
+    return (
+      <Frame>
+        <div className="center-stage">
+          <Spinner label="Signing you in…" />
+        </div>
+      </Frame>
+    );
+  }
+
+  const value: SessionValue = { api, config, user, mode, setUser, leave };
+  return (
+    <SessionProvider value={value}>
+      <Shell mismatch={mismatch} />
+    </SessionProvider>
+  );
+}
+
+function Shell({ mismatch }: { mismatch: React.ReactNode }) {
+  const { user, mode } = useSession();
+  const route = useRoute();
+  const needsProfile = mode === "cognito" && user.name === "New user";
 
   return (
     <div className="app">
       <a className="skip-link" href="#main">
         Skip to content
       </a>
-      <Header api={api} />
+      <Header />
       <main id="main" tabIndex={-1}>
-        {state.status === "loading" ? (
-          <div className="center-stage">
-            <Spinner label="Checking your session…" />
-            <p className="dim">Checking your session…</p>
-          </div>
+        {mismatch}
+        {mode === "demo" ? (
+          <Notice tone="warning" title="Demo mode">
+            Anyone can pick any demo role, and everyone shares the same data. Use this for demos only, not for real or
+            confidential projects.
+          </Notice>
         ) : null}
-
-        {state.status === "signedOut" ? <AuthScreen notice={state.notice} /> : null}
-
-        {state.status === "disabled" ? (
-          <ItemsPage api={api} publicMode onSessionExpired={() => undefined} />
-        ) : null}
-
-        {state.status === "signedIn" ? (
-          // Keyed by user: switching accounts remounts the page, dropping the
-          // previous user's items and aborting their in-flight requests.
-          <ItemsPage
-            key={state.user.id}
-            api={api}
-            publicMode={false}
-            onSessionExpired={() => void signOut("Your session ended. Sign in again to continue.")}
-          />
-        ) : null}
+        {needsProfile ? (
+          <ProfileSetup />
+        ) : route.name === "project" ? (
+          <ProjectPage key={route.id} id={route.id} tab={route.tab} />
+        ) : route.name === "admin" && user.role === "admin" ? (
+          <AdminPage />
+        ) : (
+          <Dashboard />
+        )}
       </main>
-      <footer className="foot">
-        <span>Built on the AWS Serverless Starter API.</span>
-      </footer>
+      <Footer />
     </div>
   );
 }
 
-function clearItemRoute() {
-  if (window.location.hash) window.history.replaceState(null, "", window.location.pathname + window.location.search);
+function Frame({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="app">
+      <a className="skip-link" href="#main">
+        Skip to content
+      </a>
+      <Header />
+      <main id="main" tabIndex={-1}>
+        {children}
+      </main>
+      <Footer />
+    </div>
+  );
+}
+
+function Footer() {
+  return (
+    <footer className="foot">
+      <span>codeconquest · AI assists, humans decide. Findings can be wrong; reviewers make every decision.</span>
+    </footer>
+  );
 }
