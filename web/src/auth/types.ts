@@ -21,6 +21,9 @@ export interface AuthService {
   confirmSignUp(email: string, code: string): Promise<void>;
   resendSignUpCode(email: string): Promise<{ destination?: string }>;
   signIn(email: string, password: string): Promise<SignInResult>;
+  /** Emails a code for choosing a new password. */
+  resetPassword(email: string): Promise<{ destination?: string }>;
+  confirmResetPassword(email: string, code: string, newPassword: string): Promise<void>;
   signOut(): Promise<void>;
 }
 
@@ -43,6 +46,8 @@ export const disabledAuth: AuthService = {
   confirmSignUp: unavailable,
   resendSignUpCode: unavailable,
   signIn: unavailable,
+  resetPassword: unavailable,
+  confirmResetPassword: unavailable,
   signOut: async () => undefined,
 };
 

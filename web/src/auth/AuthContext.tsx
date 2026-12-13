@@ -14,6 +14,8 @@ interface AuthContextValue {
   confirmSignUp(email: string, code: string): Promise<void>;
   resendSignUpCode(email: string): Promise<{ destination?: string }>;
   signIn(email: string, password: string): Promise<SignInResult>;
+  resetPassword(email: string): Promise<{ destination?: string }>;
+  confirmResetPassword(email: string, code: string, newPassword: string): Promise<void>;
   signOut(notice?: string): Promise<void>;
 }
 
@@ -68,6 +70,8 @@ export function AuthProvider({ service, children }: { service: AuthService; chil
       confirmSignUp: (email, code) => service.confirmSignUp(email.trim(), code.trim()),
       resendSignUpCode: (email) => service.resendSignUpCode(email.trim()),
       signIn,
+      resetPassword: (email) => service.resetPassword(email.trim()),
+      confirmResetPassword: (email, code, newPassword) => service.confirmResetPassword(email.trim(), code.trim(), newPassword),
       signOut,
     }),
     [state, service, signIn, signOut],

@@ -84,6 +84,54 @@ describe("Cognito auth flows", () => {
     expect(await screen.findByText("Signed in as asha@example.com")).toBeInTheDocument();
   });
 
+  it("resets a forgotten password with an emailed code, then signs in with the new one", async () => {
+    const { auth, user } = renderAuthProbe();
+    auth.addUser("mira@example.com", "OldPassw0rd", "sub-m");
+    await screen.findByRole("heading", { name: "Sign in" });
+    await user.type(screen.getByLabelText("Email"), "mira@example.com");
+    await user.click(screen.getByRole("button", { name: "Forgot password?" }));
+
+    expect(await screen.findByRole("heading", { name: "Reset your password" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Email")).toHaveValue("mira@example.com");
+    expect(screen.queryByLabelText("Password", { selector: "input" })).not.toBeInTheDocument();
+    await user.click(submitButton());
+
+    expect(await screen.findByRole("heading", { name: "Choose a new password" })).toBeInTheDocument();
+    expect(screen.getByText(/we sent a code to m\*\*\*@example.com/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Reset code")).toHaveFocus();
+
+    await user.type(screen.getByLabelText("Reset code"), "000000");
+    await user.type(screen.getByLabelText("New password", { selector: "input" }), "weak");
+    await user.click(submitButton());
+    expect(screen.getByText(/Password needs:/)).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText("New password", { selector: "input" }));
+    await user.type(screen.getByLabelText("New password", { selector: "input" }), "NewPassw0rd");
+    await user.click(submitButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent("That code is incorrect.");
+
+    await user.clear(screen.getByLabelText("Reset code"));
+    await user.type(screen.getByLabelText("Reset code"), "654321");
+    await user.clear(screen.getByLabelText("New password", { selector: "input" }));
+    await user.type(screen.getByLabelText("New password", { selector: "input" }), "NewPassw0rd");
+    await user.click(submitButton());
+
+    expect(await screen.findByText("Password changed. Sign in with your new password.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Password", { selector: "input" })).toHaveFocus();
+    await user.type(screen.getByLabelText("Password", { selector: "input" }), "NewPassw0rd");
+    await user.click(submitButton());
+    expect(await screen.findByText("Signed in as mira@example.com")).toBeInTheDocument();
+  });
+
+  it("goes back to sign in from the reset screens", async () => {
+    const { user } = renderAuthProbe();
+    await screen.findByRole("heading", { name: "Sign in" });
+    await user.click(screen.getByRole("button", { name: "Forgot password?" }));
+    await screen.findByRole("heading", { name: "Reset your password" });
+    await user.click(screen.getByRole("button", { name: "Back to sign in" }));
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+  });
+
   it("shows a clear message for a wrong password", async () => {
     const { auth, user } = renderAuthProbe();
     auth.addUser("ravi@example.com", "Corr3ctPass", "sub-r");

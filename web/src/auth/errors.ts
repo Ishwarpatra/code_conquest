@@ -16,7 +16,8 @@ const MESSAGES: Record<string, string> = {
   TooManyFailedAttemptsException: "Too many attempts. Wait a few minutes and try again.",
   CodeDeliveryFailureException: "Cognito couldn't send the email. Check the address or the pool's email settings.",
   UserNotConfirmedException: "Confirm your email before signing in.",
-  PasswordResetRequiredException: "This account needs a password reset, which this demo doesn't include yet.",
+  PasswordResetRequiredException: "This account needs a new password. Use \"Forgot password?\" to choose one.",
+  InvalidParameterException: "This account can't reset its password yet. Confirm your email first, or create the account again.",
   NetworkError: "Couldn't reach Cognito. Check your connection and try again.",
   UserAlreadyAuthenticatedException: "You're already signed in. Reload the page.",
   EmptySignInUsername: "Enter your email address.",
@@ -24,6 +25,10 @@ const MESSAGES: Record<string, string> = {
   EmptySignUpUsername: "Enter your email address.",
   EmptySignUpPassword: "Enter a password.",
   EmptyConfirmSignUpCode: "Enter the code from the email.",
+  EmptyResetPasswordUsername: "Enter your email address.",
+  EmptyConfirmResetPasswordUsername: "Enter your email address.",
+  EmptyConfirmResetPasswordConfirmationCode: "Enter the code from the email.",
+  EmptyConfirmResetPasswordNewPassword: "Enter a new password.",
 };
 
 /** Turns Amplify / Cognito errors into sentences people can act on. */

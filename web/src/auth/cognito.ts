@@ -1,9 +1,11 @@
 import { Amplify } from "aws-amplify";
 import {
+  confirmResetPassword,
   confirmSignUp,
   fetchAuthSession,
   getCurrentUser,
   resendSignUpCode,
+  resetPassword,
   signIn,
   signOut,
   signUp,
@@ -117,6 +119,16 @@ export function createCognitoAuthService(config: CognitoConfig): AuthService {
       const user = await currentUser();
       if (!user) throw new AuthFlowError("no_session", "Signed in, but no session was created. Try again.");
       return { next: "done", user };
+    },
+
+    async resetPassword(email) {
+      const result = await resetPassword({ username: email });
+      const destination = result.nextStep.codeDeliveryDetails?.destination;
+      return destination ? { destination } : {};
+    },
+
+    async confirmResetPassword(email, code, newPassword) {
+      await confirmResetPassword({ username: email, confirmationCode: code, newPassword });
     },
 
     async signOut() {

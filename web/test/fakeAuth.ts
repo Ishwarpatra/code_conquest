@@ -33,6 +33,15 @@ export function createFakeAuth() {
       current = { id: user.sub, email };
       return { next: "done", user: current };
     },
+    async resetPassword(email) {
+      // Like Cognito with preventUserExistenceErrors: unknown emails get the same answer.
+      return { destination: email.replace(/^(.).*@/, "$1***@") };
+    },
+    async confirmResetPassword(email, code, newPassword) {
+      const user = users.get(email);
+      if (!user || code !== "654321") throw cognitoError("CodeMismatchException");
+      user.password = newPassword;
+    },
     async signOut() {
       current = null;
     },

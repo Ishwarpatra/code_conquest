@@ -4,7 +4,7 @@ import { describeAuthError } from "../auth/errors";
 import { checkCode, checkEmail, checkNewPassword, passwordRules } from "../validation";
 import { Notice } from "./ui";
 
-type Mode = "signIn" | "signUp" | "confirm";
+type Mode = "signIn" | "signUp" | "confirm" | "forgot" | "reset";
 type Message = { tone: "success" | "info" | "error"; text: string } | null;
 
 export function AuthScreen({ notice }: { notice?: string | undefined }) {
@@ -33,12 +33,17 @@ export function AuthScreen({ notice }: { notice?: string | undefined }) {
     setAttempted(false);
     setCode("");
     if (next !== "confirm") setPassword("");
+    setShowPassword(false);
     focusField.current = focus ?? null;
   }
 
+  // "reset" is where a new password is chosen, so it follows the sign-up rules.
+  const newPassword = mode === "signUp" || mode === "reset";
+  const hasPassword = mode === "signIn" || newPassword;
+  const hasCode = mode === "confirm" || mode === "reset";
   const emailError = attempted ? checkEmail(email) : null;
   const passwordError = attempted
-    ? mode === "signUp"
+    ? newPassword
       ? checkNewPassword(password)
       : password
         ? null
@@ -84,6 +89,22 @@ export function AuthScreen({ notice }: { notice?: string | undefined }) {
           go("signIn", { tone: "success", text: "Account created. Sign in to continue." }, `${id}-password`);
         }
       });
+    } else if (mode === "forgot") {
+      if (checkEmail(email)) return;
+      await run(async () => {
+        const result = await auth.resetPassword(email);
+        go(
+          "reset",
+          { tone: "success", text: `If an account uses this email, we sent a code to ${result.destination ?? email}. Enter it and choose a new password.` },
+          `${id}-code`,
+        );
+      });
+    } else if (mode === "reset") {
+      if (checkEmail(email) || checkCode(code) || checkNewPassword(password)) return;
+      await run(async () => {
+        await auth.confirmResetPassword(email, code, password);
+        go("signIn", { tone: "success", text: "Password changed. Sign in with your new password." }, `${id}-password`);
+      });
     } else {
       if (checkEmail(email) || checkCode(code)) return;
       await run(async () => {
@@ -99,7 +120,7 @@ export function AuthScreen({ notice }: { notice?: string | undefined }) {
       return;
     }
     await run(async () => {
-      const result = await auth.resendSignUpCode(email);
+      const result = mode === "reset" ? await auth.resetPassword(email) : await auth.resendSignUpCode(email);
       setMessage({ tone: "success", text: `A new code is on its way to ${result.destination ?? email}.` });
     });
   }
@@ -108,16 +129,20 @@ export function AuthScreen({ notice }: { notice?: string | undefined }) {
     signIn: "Sign in",
     signUp: "Create your account",
     confirm: "Confirm your email",
+    forgot: "Reset your password",
+    reset: "Choose a new password",
   };
   const submitLabel: Record<Mode, [string, string]> = {
     signIn: ["Sign in", "Signing in…"],
     signUp: ["Create account", "Creating account…"],
     confirm: ["Confirm email", "Confirming…"],
+    forgot: ["Send reset code", "Sending…"],
+    reset: ["Change password", "Changing password…"],
   };
 
   return (
       <div className="card auth-card">
-        {mode !== "confirm" ? (
+        {mode === "signIn" || mode === "signUp" ? (
           <div className="seg" role="group" aria-label="Choose sign in or sign up">
             <button type="button" aria-pressed={mode === "signIn"} onClick={() => go("signIn", null, `${id}-email`)}>
               Sign in
@@ -153,71 +178,24 @@ export function AuthScreen({ notice }: { notice?: string | undefined }) {
               onChange={(e) => setEmail(e.target.value)}
               aria-invalid={emailError ? true : undefined}
               aria-describedby={emailError ? `${id}-email-error` : undefined}
-              readOnly={busy || mode === "confirm"}
+              readOnly={busy || mode === "confirm" || mode === "reset"}
             />
             {emailError ? (
               <p id={`${id}-email-error`} className="field-error">
                 {emailError}
               </p>
             ) : null}
-            {mode === "confirm" ? (
-              <button type="button" className="text-btn" onClick={() => go("signUp", null, `${id}-email`)}>
+            {mode === "confirm" || mode === "reset" ? (
+              <button type="button" className="text-btn" onClick={() => go(mode === "reset" ? "forgot" : "signUp", null, `${id}-email`)}>
                 Use a different email
               </button>
             ) : null}
           </div>
 
-          {mode !== "confirm" ? (
-            <div className="field">
-              <label className="field-label" htmlFor={`${id}-password`}>
-                Password
-              </label>
-              <div className="input-wrap">
-                <input
-                  id={`${id}-password`}
-                  className="input"
-                  type={showPassword ? "text" : "password"}
-                  autoComplete={mode === "signUp" ? "new-password" : "current-password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  aria-invalid={passwordError ? true : undefined}
-                  aria-describedby={[mode === "signUp" ? `${id}-rules` : "", passwordError ? `${id}-password-error` : ""].filter(Boolean).join(" ") || undefined}
-                  readOnly={busy}
-                />
-                <button
-                  type="button"
-                  className="text-btn reveal"
-                  aria-pressed={showPassword}
-                  aria-controls={`${id}-password`}
-                  onClick={() => setShowPassword((v) => !v)}
-                >
-                  {showPassword ? "Hide" : "Show"}
-                </button>
-              </div>
-              {mode === "signUp" ? (
-                <ul id={`${id}-rules`} className="rules" aria-label="Password requirements">
-                  {passwordRules.map((rule) => {
-                    const met = rule.test(password);
-                    return (
-                      <li key={rule.id} className={met ? "met" : undefined}>
-                        <span aria-hidden="true" className="rule-mark" />
-                        {rule.label}
-                        <span className="sr-only">{met ? " (done)" : " (not yet)"}</span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : null}
-              {passwordError ? (
-                <p id={`${id}-password-error`} className="field-error">
-                  {passwordError}
-                </p>
-              ) : null}
-            </div>
-          ) : (
+          {hasCode ? (
             <div className="field">
               <label className="field-label" htmlFor={`${id}-code`}>
-                Confirmation code
+                {mode === "reset" ? "Reset code" : "Confirmation code"}
               </label>
               <input
                 id={`${id}-code`}
@@ -239,18 +217,77 @@ export function AuthScreen({ notice }: { notice?: string | undefined }) {
                 </p>
               ) : null}
             </div>
-          )}
+          ) : null}
+
+          {hasPassword ? (
+            <div className="field">
+              <label className="field-label" htmlFor={`${id}-password`}>
+                {mode === "reset" ? "New password" : "Password"}
+              </label>
+              <div className="input-wrap">
+                <input
+                  id={`${id}-password`}
+                  className="input"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete={newPassword ? "new-password" : "current-password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  aria-invalid={passwordError ? true : undefined}
+                  aria-describedby={[newPassword ? `${id}-rules` : "", passwordError ? `${id}-password-error` : ""].filter(Boolean).join(" ") || undefined}
+                  readOnly={busy}
+                />
+                <button
+                  type="button"
+                  className="text-btn reveal"
+                  aria-pressed={showPassword}
+                  aria-controls={`${id}-password`}
+                  onClick={() => setShowPassword((v) => !v)}
+                >
+                  {showPassword ? "Hide" : "Show"}
+                </button>
+              </div>
+              {newPassword ? (
+                <ul id={`${id}-rules`} className="rules" aria-label="Password requirements">
+                  {passwordRules.map((rule) => {
+                    const met = rule.test(password);
+                    return (
+                      <li key={rule.id} className={met ? "met" : undefined}>
+                        <span aria-hidden="true" className="rule-mark" />
+                        {rule.label}
+                        <span className="sr-only">{met ? " (done)" : " (not yet)"}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : null}
+              {passwordError ? (
+                <p id={`${id}-password-error`} className="field-error">
+                  {passwordError}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          {mode === "signIn" ? (
+            <p className="forgot-row">
+              <button type="button" className="text-btn" onClick={() => go("forgot", null, `${id}-email`)} disabled={busy}>
+                Forgot password?
+              </button>
+            </p>
+          ) : null}
 
           <button type="submit" className="btn btn-block" disabled={busy}>
             {busy ? submitLabel[mode][1] : submitLabel[mode][0]}
           </button>
         </form>
 
-        {mode === "confirm" ? (
+        {mode !== "signIn" && mode !== "signUp" ? (
           <div className="auth-foot">
-            <button type="button" className="text-btn" onClick={resend} disabled={busy}>
-              Send a new code
-            </button>
+            {hasCode ? (
+              <button type="button" className="text-btn" onClick={resend} disabled={busy}>
+                Send a new code
+              </button>
+            ) : null}
             <button type="button" className="text-btn" onClick={() => go("signIn", null, `${id}-password`)} disabled={busy}>
               Back to sign in
             </button>
