@@ -51,6 +51,7 @@ describe("CodeConquest project flows", () => {
 
   it("offers demo roles and starts with an empty project list", async () => {
     const { backend, user } = await setup();
+    await user.click((await screen.findAllByRole("link", { name: "Sign in" }))[0]!);
     expect(await screen.findByRole("heading", { name: "Choose a demo role" })).toBeInTheDocument();
     expect(backend.calls.some((call) => call.path === "/projects")).toBe(false);
 
@@ -98,7 +99,11 @@ describe("CodeConquest project flows", () => {
     await createAnalysedProject(user);
 
     expect(await screen.findByText("Accuracy is reported on the training data only")).toBeInTheDocument();
-    expect(screen.getByText(/The AI Judge has 3 questions for you/)).toBeInTheDocument();
+    // Nothing moves on until the owner chooses to continue.
+    expect(screen.getByRole("heading", { name: "Continue to the AI Judge?" })).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Yes, continue to the AI Judge" }));
+    expect(await screen.findByRole("button", { name: "Submit answers" })).toBeInTheDocument();
+    expect(screen.getAllByLabelText("Your answer")).toHaveLength(4);
   });
 
   it("keeps each demo team's projects separate", async () => {
@@ -115,14 +120,15 @@ describe("CodeConquest project flows", () => {
     const { user } = await setup();
     await choose(user);
     const projectHash = await createAnalysedProject(user);
-    await user.click(await screen.findByRole("link", { name: /AI Judge/ }));
+    await user.click(await screen.findByRole("button", { name: "Yes, continue to the AI Judge" }));
 
-    await user.click(screen.getByRole("button", { name: "Submit answers" }));
+    await user.click(await screen.findByRole("button", { name: "Submit answers" }));
     expect(screen.getByText("Answer at least one question.")).toBeInTheDocument();
 
     await user.type(screen.getAllByLabelText("Your answer")[0]!, "We will report hold-out accuracy.");
     await user.click(screen.getByRole("button", { name: "Submit answers" }));
-    expect(await screen.findByText("Answers saved. 2 still open.")).toBeInTheDocument();
+    expect(await screen.findByText("We will report hold-out accuracy.", { selector: "blockquote" })).toBeInTheDocument();
+    expect(screen.getAllByLabelText("Your answer")).toHaveLength(3);
     expect(window.location.hash).toContain(projectHash.split("/")[2]!);
   });
 
@@ -171,12 +177,12 @@ describe("CodeConquest project flows", () => {
     const { backend, user } = await setup();
     await choose(user);
     await createAnalysedProject(user);
-    await user.click(await screen.findByRole("link", { name: /AI Judge/ }));
-    await user.type(screen.getAllByLabelText("Your answer")[0]!, "We will report hold-out accuracy.");
+    await user.click(await screen.findByRole("button", { name: "Yes, continue to the AI Judge" }));
+    await user.type((await screen.findAllByLabelText("Your answer"))[0]!, "We will report hold-out accuracy.");
     backend.respondOnce("POST", /^\/projects\/[^/]+\/answers$/, () => Response.json({ error: "http_503" }, { status: 503 }));
 
     await user.click(screen.getByRole("button", { name: "Submit answers" }));
     expect(await screen.findByText(/The API had a problem \(HTTP 503\)/)).toBeInTheDocument();
-    expect(screen.getAllByLabelText("Your answer")).toHaveLength(3);
+    expect(screen.getAllByLabelText("Your answer")).toHaveLength(4);
   });
 });
