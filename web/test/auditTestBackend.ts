@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { inlineDispatch } from "../../src/audit/ai-tasks";
 import { createAuditApi } from "../../src/audit/api";
 import { HeuristicAnalyzer } from "../../src/audit/analyzer";
 import { runPipeline } from "../../src/audit/pipeline";
@@ -17,8 +18,9 @@ export async function createInMemoryAuditBackend() {
   const storage = new MemoryFileStorage("https://uploads.test/");
   let nextId = 0;
   const newId = () => `id-${++nextId}`;
-  const audit = createAuditApi({ store, storage, authMode: "demo", newId });
   const deps = { store, storage, analyzer: new HeuristicAnalyzer(), now: () => new Date().toISOString(), newId };
+  // AI steps (judge, council, fix help) run inside the request here, where AWS would run them in a background Lambda.
+  const audit = createAuditApi({ store, storage, authMode: "demo", newId, dispatch: inlineDispatch(deps) });
   const calls: { method: string; path: string; user: string | null }[] = [];
   const overrides: {
     match: (method: string, path: string) => boolean;
