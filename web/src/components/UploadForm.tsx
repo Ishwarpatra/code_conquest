@@ -17,6 +17,7 @@ export function UploadForm({ projectId, onUploaded }: { projectId?: string; onUp
   const isVersion = Boolean(projectId);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [humanReview, setHumanReview] = useState(true);
   const [file, setFile] = useState<File | null>(null);
   const [attempted, setAttempted] = useState(false);
   const [phase, setPhase] = useState<"idle" | "creating" | "uploading">("idle");
@@ -41,7 +42,7 @@ export function UploadForm({ projectId, onUploaded }: { projectId?: string; onUp
       const meta = { fileName: file!.name, fileSize: file!.size };
       const created = isVersion
         ? await api.newVersion(projectId!, meta)
-        : await api.createProject({ name: name.trim(), description: description.trim(), ...meta });
+        : await api.createProject({ name: name.trim(), description: description.trim(), humanReview, ...meta });
       setPhase("uploading");
       await uploadFile(created.upload, file!, setProgress);
       setPhase("idle");
@@ -83,6 +84,13 @@ export function UploadForm({ projectId, onUploaded }: { projectId?: string; onUp
             <p id={`${id}-desc-hint`} className="hint">Include your claims: data used, accuracy, who benefits. The AI Judge checks them against the code.</p>
             {descError ? <p id={`${id}-desc-err`} className="field-error">{descError}</p> : null}
           </div>
+          <label className="check">
+            <input type="checkbox" checked={humanReview} onChange={(e) => setHumanReview(e.target.checked)} disabled={busy} />
+            <span>
+              Ask a human reviewer to accept the result
+              <span className="hint"> After the AI Judge and AI Council score it, the project waits until a reviewer accepts it or sends it back.</span>
+            </span>
+          </label>
         </>
       ) : null}
 
