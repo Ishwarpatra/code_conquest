@@ -35,15 +35,18 @@ flowchart LR
     INSIGHTS -->|cache and results| S3
     JUDGE -->|findings, answers, audit events| DB
     API -->|review and report routes| HANDLER
-    subgraph C[4. Three-stage mentor review]
-      FIX[Stage 1<br/>Fix] --> DECIDE[Stage 2<br/>Legal and ethics decision]
-      DECIDE --> FULL[Stage 3<br/>Full review and ratings]
-      FIX -->|Fixes requested| REUPLOAD[Student uploads new version]
+    subgraph C[4. AI Judge and AI Council]
+      GATE1{Continue?} --> VERDICT[AI Judge<br/>questions, then approve or reject]
+      VERDICT -->|reject| REUPLOAD[Owner uploads new version]
       REUPLOAD --> EXTRACT
+      VERDICT -->|approve| GATE2{Council needed?}
+      GATE2 -->|fast track| FAST[Judge ratings give the score]
+      GATE2 -->|standard or full| COUNCIL[Council: discuss, ask the team, debate]
     end
-    JUDGE --> FIX
+    JUDGE --> GATE1
     DB --> SCORE[5. Weighted score and report]
-    FULL -->|all assigned mentors complete| DB
+    FAST --> DB
+    COUNCIL -->|stances and ratings| DB
     SCORE --> WEB
     SCORE -->|student switches on sharing| EVIDENCE[6. Public evidence page<br/>score, sign-offs, findings, file SHA-256]
     EVIDENCE --> API
@@ -53,23 +56,24 @@ flowchart LR
 2. `POST /projects` stores the project and returns a presigned POST limited to one key and the size limit. The browser uploads straight to S3.
 3. The upload's EventBridge event starts the state machine: **start → extract → scan → analyse → judge**. Each task is retried; a catch runs **fail**, which marks the project for attention with a message.
 4. Each step updates `status`, `progress` and `progressLabel`, which the web app polls. Unmasked extracted text is deleted immediately after the scan; masked text and model results live in S3 under `work/`, and a content-hash cache under `cache/` reuses results for unchanged inputs. The project description is scanned and masked before model calls too.
-5. Mentors submit decisions through the API, which enforces stage order and every other rule atomically.
-6. Once a project is `scored`, the student can call `PUT /projects/{id}/share`. That stores an unguessable token on the project, tied to the signed-off version. The recruiter's browser loads the app from Amplify Hosting and calls the one unauthenticated route, `GET /public/evidence/{token}`.
+5. The owner chooses to continue at two points: after AI Insights, and after the AI Judge approves. Each of the judge's verdict and the council's phases runs as a background task: the API saves the new status and invokes the pipeline Lambda asynchronously with an `AiTask` (`src/audit/dispatch.ts`); the app polls. A failed task sets `aiError` and the owner can retry. Locally and in tests the same task runs in process (`src/audit/ai-tasks.ts`).
+6. The council is sized by `planCouncil` (`src/audit/council.ts`): fast, standard or full tier, with specialists called by what the findings and description show, up to 12 seats, and seating shuffled by a seed.
+7. If the team asked for a human review (the default), a scored project waits in `awaiting_human` until a reviewer or admin calls `POST /projects/{id}/human-review` with `accept` (it becomes `scored`) or `reject` and a reason (it becomes `rejected`).
 
 ## Public evidence page
 
 | Choice | Selected | Reason |
 | --- | --- | --- |
-| Who can switch it on | The student only, and only after all three stages sign off | Nothing is public until the student chooses; mentors' work is complete first |
+| Who can switch it on | The student only, and only once the score is final | Nothing is public until the student chooses; the AI and any human review are complete first |
 | What is shown | An allow-list built in `src/audit/evidence.ts`: score, sign-offs, findings and status, AI summary, file SHA-256 | Adding a field is a deliberate code change, not an accident of serialising the project |
-| What is never shown | Source code, evidence excerpts, mentor comments, the student's answers, the audit log, user ids, storage keys | These can contain secrets, personal data or candid feedback |
+| What is never shown | Source code, evidence excerpts, reviewer comments, the student's answers, the audit log, user ids, storage keys | These can contain secrets, personal data or candid feedback |
 | Free text | Run through the same masking rules as the pre-model scan | A description that mentions an email is masked before it is published |
 | Link secret | `<projectId>.<two UUIDs, 244 bits>`, compared in constant time | Unguessable; no index or scan is needed to look it up |
 | Failure answers | Unknown, wrong, revoked and stale links return an identical 404 | Links can't be probed to learn what exists |
 | Staleness | The link is valid only for `share.version`; uploading a new version removes it | The page can never describe work that was not signed off |
 | Trust anchor | SHA-256 of the uploaded bytes, recorded by the pipeline's extract step | A recruiter can hash the file the student gives them and compare |
 
-The fingerprint proves which file was reviewed; it does not prove the student wrote it. That is why mentors, the AI Judge's questions and the findings stay visible on the page.
+The fingerprint proves which file was reviewed; it does not prove the student wrote it. That is why the AI Judge's questions, the council's score, any human reviewer and the findings stay visible on the page.
 
 ## Data model
 
@@ -77,10 +81,10 @@ One DynamoDB table (on-demand), single-table layout:
 
 | Item | Keys | Contents |
 | --- | --- | --- |
-| Project | `pk=PROJECT#<id>`, `sk=META`, `gsi1pk=PROJECT` | name, description (claims), owner, version, status, progress, file, assignments per stage, insights, findings, questions and answers, reviews, score, audit log, `rev` |
-| User | `pk=USER#<id>`, `sk=PROFILE`, `gsi1pk=USER` | name, role, title, default stages |
+| Project | `pk=PROJECT#<id>`, `sk=META`, `gsi1pk=PROJECT` | name, description (claims), owner, version, status, progress, file, insights, findings (with fix suggestions), questions and answers, judge verdict, council (plan, statements, questions, debate, stances), score, audit log, `rev` |
+| User | `pk=USER#<id>`, `sk=PROFILE`, `gsi1pk=USER` | name, role, title |
 
-Each project is one item, written with a revision check, so concurrent reviewers can't break the stage rules. A conservative 350 KiB serialized-item limit rejects oversized records before DynamoDB's 400 KiB hard limit can fail the write. Every new project must have at least one reviewer assigned in each stage.
+Each project is one item, written with a revision check, so concurrent writes can't break the flow rules. A conservative 350 KiB serialized-item limit rejects oversized records before DynamoDB's 400 KiB hard limit can fail the write.
 
 ## Analysis approach
 
@@ -106,7 +110,7 @@ Each project is one item, written with a revision check, so concurrent reviewers
 ## Repository structure
 
 - `src/handler.ts` — HTTP routing; delegates audit routes to `src/audit/api.ts`.
-- `src/audit/workflow.ts` — pure stage rules; `scoring.ts` — the score formula and bands.
+- `src/audit/workflow.ts` — pure flow rules; `council.ts` — council sizing and seating; `ai-tasks.ts` — background AI steps; `scoring.ts` — the score formula and bands.
 - `src/audit/extract.ts`, `scan.ts` — safe extraction and masking.
 - `src/audit/analyzer.ts` (heuristic + validation), `bedrock.ts` (Bedrock), `pipeline.ts` (steps), `pipeline-handler.ts` (Lambda entry).
 - `src/audit/store.ts`, `storage.ts`, `users.ts` — persistence, S3 and identity.
