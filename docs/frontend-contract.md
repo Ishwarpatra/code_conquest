@@ -105,7 +105,9 @@ Side states: `fixes_needed` (Stage 1 asked for fixes; the owner uploads a new ve
 
 ### Error codes
 
-`invalid_json`, `invalid_request`, `payload_too_large`, `unsupported_file_type`, `file_too_large`, `demo_user_required`, `unknown_demo_user`, `unauthorized`, `forbidden`, `not_found`, `stage_not_open`, `already_reviewed`, `reason_required`, `answers_closed`, `upload_not_allowed`, `too_many_findings`, `share_not_ready`.
+`invalid_json`, `invalid_request`, `payload_too_large`, `unsupported_file_type`, `file_too_large`, `demo_user_required`, `unknown_demo_user`, `unauthorized`, `forbidden`, `not_found`, `stage_not_open`, `already_reviewed`, `reason_required`, `answers_closed`, `upload_not_allowed`, `too_many_findings`, `share_not_ready`, `project_limit`, `version_limit`, `rate_limited`.
+
+`429 rate_limited` carries a `Retry-After` header (seconds). It is returned for too many changes per minute, too many submissions per day, or too many views of a public evidence page from one address. `409 project_limit` and `409 version_limit` mean the student has reached the cap on projects or on versions of one project.
 
 ## Starter routes (unchanged)
 

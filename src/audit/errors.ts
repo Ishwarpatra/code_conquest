@@ -4,6 +4,8 @@ export class AuditError extends Error {
     readonly statusCode: number,
     readonly code: string,
     message: string,
+    /** For 429 responses: how long the caller should wait, sent as the Retry-After header. */
+    readonly retryAfterSeconds?: number,
   ) {
     super(message);
     this.name = "AuditError";

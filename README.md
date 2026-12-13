@@ -173,6 +173,9 @@ The frontend's flow tests drive the UI against the real backend handler in memor
 | `uploadRetentionDays` | `30` | Uploads, extracted text and cached results are deleted after this many days. |
 | `maxUploadMb` | `20` | Upload size limit. |
 | `billingMode` | `provisioned` | Starter items table only (1 RCU / 1 WCU). The audit table is always on-demand. |
+| `apiRateLimit` / `apiBurstLimit` | `20` / `40` | API-wide requests per second and short burst. Project submission and the public evidence page have tighter fixed limits (see Limits). |
+| `reserveConcurrency` | `false` | Reserves Lambda concurrency (5 API, 3 pipeline). Leave off on new accounts: their total limit is often 10, and Lambda needs 10 left unreserved, so reserving makes the deploy fail. |
+| `monthlyBudgetUsd` + `budgetEmail` | off | Creates a monthly cost budget that emails at 80% actual and 100% forecast. |
 
 ### Cognito
 
@@ -196,6 +199,26 @@ Sign out and in again so the token carries the group. As admin, set other people
 - Deletion rule: original uploads, masked work data and analysis cache expire after `uploadRetentionDays` (default 30). Unmasked extracted text is deleted immediately after scanning; project records stay until you delete them.
 - File contents and project descriptions are treated as untrusted data: never executed, secrets and personal data are masked before model calls, file content is wrapped against prompt injection, and model output is schema-validated.
 - AI findings can be wrong or incomplete. The platform supports compliance checks; it does not certify legal compliance.
+
+## Limits
+
+Limits work in two layers, so one noisy user or a flood of requests can't run up the bill or lock everyone out.
+
+| Layer | Limit | Why |
+| --- | --- | --- |
+| API Gateway (whole API) | 20 requests/s, burst 40 | Stops floods before any Lambda runs |
+| API Gateway, `POST /projects` and `/versions` | 1/s, burst 3 | Each one starts an AI analysis |
+| API Gateway, public evidence page | 5/s, burst 10 | Open to anyone with no sign-in |
+| Per user, changes (POST/PUT/PATCH/DELETE) | 60 per minute | One user can't use everyone's share |
+| Per user, new projects and versions | 10 per day | Caps the Bedrock cost each user can cause |
+| Per visitor address, evidence page | 30 per minute | Counted on a one-way hash of the address, never the address itself |
+| Per student | 25 projects, 10 versions each | Keeps stored data small |
+| Upload size | 20 MB (S3 enforces it on the upload link) | Zip bombs and huge files |
+| Archives | entry count, unpacked size and per-file caps | Read in memory, never run |
+| AI call | 4,096 output tokens, 6 batches per analysis | Bounds one analysis |
+| Pipeline | 10-minute Lambda timeout, 30-minute state machine, 2 retries per step | No runaway runs |
+
+Over a per-user limit the API answers `429 rate_limited` with a `Retry-After` header. The counters live in a small DynamoDB table (`LimitsTable`) that deletes each count automatically when its window ends. This is the same job Redis would do, without paying for an always-on cache node or running a VPC, and DynamoDB is an allowed database for this event. Large cached results (the AI analysis cache) are kept in S3 instead, because DynamoDB items are capped at 400 KB. If the counter table has an error, requests are allowed through rather than blocking the site. The limits are in `src/audit/limits.ts` and tested in `test/audit-limits.test.ts`.
 
 ## Cleanup
 

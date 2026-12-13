@@ -22,6 +22,13 @@ const maxUploadMb = Number(app.node.tryGetContext("maxUploadMb") ?? 20);
 const webHostingContext = app.node.tryGetContext("enableWebHosting");
 const enableWebHosting = webHostingContext !== false && webHostingContext !== "false";
 
+const numberContext = (name: string) => {
+  const v = Number(app.node.tryGetContext(name));
+  return Number.isFinite(v) && v > 0 ? v : undefined;
+};
+const reserveContext = app.node.tryGetContext("reserveConcurrency");
+const budgetEmail = app.node.tryGetContext("budgetEmail") as string | undefined;
+
 const account = process.env.CDK_DEFAULT_ACCOUNT;
 const region = process.env.CDK_DEFAULT_REGION;
 
@@ -35,6 +42,11 @@ new AwsStarterStack(app, "AwsServerlessStarterStack", {
   uploadRetentionDays,
   maxUploadMb,
   enableWebHosting,
+  apiRateLimit: numberContext("apiRateLimit"),
+  apiBurstLimit: numberContext("apiBurstLimit"),
+  reserveConcurrency: reserveContext === true || reserveContext === "true",
+  monthlyBudgetUsd: numberContext("monthlyBudgetUsd"),
+  budgetEmail,
 });
 
 app.synth();

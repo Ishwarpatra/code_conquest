@@ -2,6 +2,7 @@ import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from "
 import { AuditError, invalid, notFound } from "./errors";
 import { buildEvidence, parseShareToken, tokenMatches } from "./evidence";
 import { EXTRACT_LIMITS } from "./extract";
+import { DEFAULT_LIMITS, enforce, visitorKey, WINDOWS, type Limits } from "./limits";
 import { CRITERIA, STAGE_INFO, type Project, type UserProfile } from "./model";
 import { isAcceptedUpload, uploadKey, type FileStorage } from "./storage";
 import { updateProject, type AuditStore } from "./store";
@@ -29,6 +30,8 @@ export interface AuditApiDeps {
   now?: () => Date;
   newId?: () => string;
   maxUploadBytes?: number;
+  /** Overrides for the per-user and per-visitor limits (see limits.ts). Tests use small values. */
+  limits?: Partial<Limits>;
 }
 
 type Result = APIGatewayProxyStructuredResultV2;
@@ -102,7 +105,19 @@ export function createAuditApi(deps: AuditApiDeps) {
   const now = () => (deps.now ? deps.now() : new Date()).toISOString();
   const newId = deps.newId ?? (() => crypto.randomUUID());
   const maxUploadBytes = deps.maxUploadBytes ?? EXTRACT_LIMITS.maxUploadBytes;
+  const limits: Limits = { ...DEFAULT_LIMITS, ...deps.limits };
+  const nowMs = () => (deps.now ? deps.now() : new Date()).getTime();
   let seeded = false;
+
+  /** One new project or version = one AI analysis, so this is the limit that protects the Bedrock bill. */
+  const countSubmission = (actor: UserProfile) =>
+    enforce(deps.store, {
+      key: `submit#${actor.id}`,
+      limit: limits.submissionsPerDay,
+      windowSeconds: WINDOWS.day,
+      nowMs: nowMs(),
+      message: `You can submit up to ${limits.submissionsPerDay} projects or new versions per day. Try again tomorrow.`,
+    });
 
   async function users(): Promise<UserProfile[]> {
     return deps.store.listUsers();
@@ -149,6 +164,14 @@ export function createAuditApi(deps: AuditApiDeps) {
     // The one route that needs no sign-in: a student's own, revocable, read-only evidence page.
     const publicMatch = /^\/public\/evidence\/([^/]+)$/.exec(path);
     if (publicMatch && method === "GET") {
+      // Anonymous, so the only handle is the visitor's (hashed) address.
+      await enforce(deps.store, {
+        key: `public#${visitorKey(event)}`,
+        limit: limits.publicViewsPerMinute,
+        windowSeconds: WINDOWS.minute,
+        nowMs: nowMs(),
+        message: "Too many requests. Please wait a moment and try again.",
+      });
       const parsed = parseShareToken(decodeURIComponent(publicMatch[1]!));
       const project = parsed ? await deps.store.getProject(parsed.projectId) : undefined;
       const evidence =
@@ -163,6 +186,16 @@ export function createAuditApi(deps: AuditApiDeps) {
       seeded = true;
     }
     const actor = await resolveActor(event, deps.authMode, deps.store, now());
+
+    if (method !== "GET") {
+      await enforce(deps.store, {
+        key: `write#${actor.id}`,
+        limit: limits.writesPerMinute,
+        windowSeconds: WINDOWS.minute,
+        nowMs: nowMs(),
+        message: "You are making changes too quickly. Please wait a moment and try again.",
+      });
+    }
 
     if (path === "/me") {
       if (method === "GET") return json(200, { user: actor });
@@ -199,6 +232,11 @@ export function createAuditApi(deps: AuditApiDeps) {
         }
         const input = body(event);
         const fileName = fileInput(input);
+        const owned = (await deps.store.listProjects()).filter((p) => p.ownerId === actor.id).length;
+        if (owned >= limits.projectsPerOwner) {
+          throw new AuditError(409, "project_limit", `You already have ${owned} projects, the maximum is ${limits.projectsPerOwner}.`);
+        }
+        await countSubmission(actor);
         const ctx: Ctx = { actor, now: now(), newId };
         let project = createProject(ctx, { name: input.name, description: input.description }, defaultAssignments(await users(), actor.id));
         const key = uploadKey(project.id, project.version, fileName);
@@ -220,6 +258,10 @@ export function createAuditApi(deps: AuditApiDeps) {
       if (sub === "versions" && method === "POST" && !subId) {
         const fileName = fileInput(body(event));
         const current = await loadVisible(id, actor);
+        if (current.status !== "awaiting_upload" && current.version >= limits.versionsPerProject) {
+          throw new AuditError(409, "version_limit", `A project can have up to ${limits.versionsPerProject} versions. Start a new project to continue.`);
+        }
+        await countSubmission(actor);
         const bump = current.status !== "awaiting_upload";
         const key = uploadKey(id, current.version + (bump ? 1 : 0), fileName);
         const saved = await mutate(id, actor, (p, ctx) => startVersion(p, ctx, key, p.status !== "awaiting_upload"));
@@ -274,7 +316,11 @@ export function createAuditApi(deps: AuditApiDeps) {
       try {
         return await route(event, method, path);
       } catch (error) {
-        if (error instanceof AuditError) return json(error.statusCode, { error: error.code, message: error.message });
+        if (error instanceof AuditError) {
+          const res = json(error.statusCode, { error: error.code, message: error.message });
+          if (error.retryAfterSeconds) res.headers = { ...res.headers, "retry-after": String(error.retryAfterSeconds) };
+          return res;
+        }
         throw error;
       }
     },

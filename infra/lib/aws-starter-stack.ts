@@ -2,6 +2,7 @@ import * as path from "node:path";
 import * as cdk from "aws-cdk-lib";
 import { Construct } from "constructs";
 import * as apigwv2 from "aws-cdk-lib/aws-apigatewayv2";
+import * as budgets from "aws-cdk-lib/aws-budgets";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import { HttpUserPoolAuthorizer } from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
@@ -34,6 +35,18 @@ export interface AwsStarterStackProps extends cdk.StackProps {
    * The CloudFront address is added to the API and upload-bucket CORS allowlists automatically.
    */
   enableWebHosting?: boolean;
+  /** API-wide request limit per second, and the short burst allowed above it (default 20 and 40). */
+  apiRateLimit?: number;
+  apiBurstLimit?: number;
+  /**
+   * Reserve Lambda concurrency (5 for the API, 3 for the pipeline) so one function cannot starve the other.
+   * Off by default: new AWS accounts often start with a total limit of 10, and Lambda requires 10 to stay
+   * unreserved, so reserving anything fails the deploy. Turn on once the account limit has been raised.
+   */
+  reserveConcurrency?: boolean;
+  /** With budgetEmail, creates a monthly cost budget that emails at 80% actual and 100% forecast. */
+  monthlyBudgetUsd?: number;
+  budgetEmail?: string;
 }
 
 export class AwsStarterStack extends cdk.Stack {
@@ -110,6 +123,18 @@ export class AwsStarterStack extends cdk.Stack {
       sortKey: { name: "gsi1sk", type: dynamodb.AttributeType.STRING },
     });
 
+    // Small table for usage counters: a Redis-style "count this in the last minute/day" store.
+    // Items live for one window plus an hour (TTL), so the table stays tiny and is safe to delete.
+    // DynamoDB is used instead of ElastiCache: no VPC or always-on node to pay for, and it is an
+    // allowed database for this event.
+    const limitsTable = new dynamodb.Table(this, "LimitsTable", {
+      partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
+      sortKey: { name: "sk", type: dynamodb.AttributeType.STRING },
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      timeToLiveAttribute: "expiresAt",
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
+
     const uploadBucket = new s3.Bucket(this, "UploadBucket", {
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       encryption: s3.BucketEncryption.S3_MANAGED,
@@ -139,7 +164,7 @@ export class AwsStarterStack extends cdk.Stack {
       runtime: lambda.Runtime.NODEJS_22_X,
       memorySize: 1024,
       timeout: cdk.Duration.minutes(10),
-      reservedConcurrentExecutions: 3,
+      ...(props.reserveConcurrency ? { reservedConcurrentExecutions: 3 } : {}),
       environment: {
         AUDIT_TABLE_NAME: auditTable.tableName,
         UPLOAD_BUCKET_NAME: uploadBucket.bucketName,
@@ -222,10 +247,11 @@ export class AwsStarterStack extends cdk.Stack {
       runtime: lambda.Runtime.NODEJS_22_X,
       memorySize: 128,
       timeout: cdk.Duration.seconds(10),
-      reservedConcurrentExecutions: 5,
+      ...(props.reserveConcurrency ? { reservedConcurrentExecutions: 5 } : {}),
       environment: {
         TABLE_NAME: table.tableName,
         AUDIT_TABLE_NAME: auditTable.tableName,
+        LIMITS_TABLE_NAME: limitsTable.tableName,
         UPLOAD_BUCKET_NAME: uploadBucket.bucketName,
         AUTH_MODE: props.enableCognitoAuth ? "cognito" : "demo",
         MAX_UPLOAD_BYTES: String(maxUploadBytes),
@@ -239,6 +265,7 @@ export class AwsStarterStack extends cdk.Stack {
     });
     table.grantReadWriteData(handler);
     auditTable.grantReadWriteData(handler);
+    limitsTable.grantReadWriteData(handler);
     // Needed to sign upload links; the links only allow the exact key and size limit.
     uploadBucket.grantPut(handler, "uploads/*");
 
@@ -296,6 +323,20 @@ export class AwsStarterStack extends cdk.Stack {
     });
     const integration = new HttpLambdaIntegration("ItemsHandlerIntegration", handler);
 
+    // ---- Request limits (API Gateway) ----
+    // Applies to the whole API, before Lambda runs, so a flood costs nothing. Routes that start AI
+    // analysis or are open to anyone get tighter limits. Per-user limits live in src/audit/limits.ts.
+    const rate = props.apiRateLimit ?? 20;
+    const burst = props.apiBurstLimit ?? 40;
+    const stage = (api.defaultStage as apigwv2.HttpStage).node.defaultChild as apigwv2.CfnStage;
+    stage.defaultRouteSettings = { throttlingRateLimit: rate, throttlingBurstLimit: burst };
+    // routeSettings is passed to CloudFormation untouched, so its property names must be PascalCase here.
+    stage.routeSettings = {
+      "POST /projects": { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 3 },
+      "POST /projects/{id}/versions": { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 3 },
+      "GET /public/evidence/{token}": { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 },
+    };
+
     for (const route of [
       { path: "/health", methods: [apigwv2.HttpMethod.GET] },
       { path: "/items", methods: [apigwv2.HttpMethod.GET, apigwv2.HttpMethod.POST] },
@@ -322,6 +363,21 @@ export class AwsStarterStack extends cdk.Stack {
     // authorizer: the unguessable token in the path is the credential, and the handler returns only
     // an allow-listed, masked summary (see src/audit/evidence.ts).
     api.addRoutes({ path: "/public/evidence/{token}", methods: [apigwv2.HttpMethod.GET], integration });
+
+    if (props.monthlyBudgetUsd && props.budgetEmail) {
+      const alert = (type: "ACTUAL" | "FORECASTED", threshold: number) => ({
+        notification: { notificationType: type, comparisonOperator: "GREATER_THAN", threshold, thresholdType: "PERCENTAGE" },
+        subscribers: [{ subscriptionType: "EMAIL", address: props.budgetEmail! }],
+      });
+      new budgets.CfnBudget(this, "MonthlyBudget", {
+        budget: {
+          budgetType: "COST",
+          timeUnit: "MONTHLY",
+          budgetLimit: { amount: props.monthlyBudgetUsd, unit: "USD" },
+        },
+        notificationsWithSubscribers: [alert("ACTUAL", 80), alert("FORECASTED", 100)],
+      });
+    }
 
     new cdk.CfnOutput(this, "ApiUrl", {
       value: api.apiEndpoint,

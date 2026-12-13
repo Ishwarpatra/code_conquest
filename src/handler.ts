@@ -138,7 +138,7 @@ const repository = new DynamoItemRepository(client, tableName ?? "missing-table-
 const audit =
   process.env.AUDIT_TABLE_NAME && process.env.UPLOAD_BUCKET_NAME
     ? createAuditApi({
-        store: new DynamoAuditStore(client, process.env.AUDIT_TABLE_NAME),
+        store: new DynamoAuditStore(client, process.env.AUDIT_TABLE_NAME, process.env.LIMITS_TABLE_NAME),
         storage: new S3FileStorage(new S3Client({}), process.env.UPLOAD_BUCKET_NAME),
         authMode: process.env.AUTH_MODE === "cognito" ? "cognito" : "demo",
         maxUploadBytes: Number(process.env.MAX_UPLOAD_BYTES) || undefined,

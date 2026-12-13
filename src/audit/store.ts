@@ -1,5 +1,5 @@
 import { ConditionalCheckFailedException } from "@aws-sdk/client-dynamodb";
-import { GetCommand, PutCommand, QueryCommand, type DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
+import { GetCommand, PutCommand, QueryCommand, UpdateCommand, type DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { AuditError, StaleWriteError } from "./errors";
 import type { Project, UserProfile } from "./model";
 
@@ -27,6 +27,11 @@ export interface AuditStore {
   getUser(id: string): Promise<UserProfile | undefined>;
   saveUser(user: UserProfile): Promise<void>;
   listUsers(): Promise<UserProfile[]>;
+  /**
+   * Adds one to the usage counter for `key` in the current time window and returns the new count.
+   * Counters expire on their own shortly after their window ends.
+   */
+  hit(key: string, windowSeconds: number, nowMs: number): Promise<number>;
 }
 
 /** Load, change, save; retries when another writer got there first. */
@@ -83,6 +88,15 @@ export class MemoryAuditStore implements AuditStore {
   async listUsers() {
     return [...this.users.values()].map((u) => ({ ...u, stages: [...u.stages] }));
   }
+
+  private readonly counters = new Map<string, number>();
+
+  async hit(key: string, windowSeconds: number, nowMs: number) {
+    const slot = `${key}#${Math.floor(nowMs / 1000 / windowSeconds)}`;
+    const next = (this.counters.get(slot) ?? 0) + 1;
+    this.counters.set(slot, next);
+    return next;
+  }
 }
 
 /**
@@ -96,6 +110,8 @@ export class DynamoAuditStore implements AuditStore {
   constructor(
     private readonly client: DynamoDBDocumentClient,
     private readonly tableName: string,
+    /** Small table for usage counters (the "Redis-like" part). Defaults to the main table. */
+    private readonly counterTable: string = tableName,
   ) {}
 
   async getProject(id: string) {
@@ -139,6 +155,24 @@ export class DynamoAuditStore implements AuditStore {
 
   async listUsers() {
     return this.queryAll<UserProfile>("USER");
+  }
+
+  /**
+   * Usage counters (what Redis INCR + EXPIRE would do): pk=RATE#<key>#<window number>, sk=COUNT, kept in their
+   * own small table. `expiresAt` (epoch seconds) lets DynamoDB's TTL delete each one after its window.
+   */
+  async hit(key: string, windowSeconds: number, nowMs: number) {
+    const windowNumber = Math.floor(nowMs / 1000 / windowSeconds);
+    const res = await this.client.send(
+      new UpdateCommand({
+        TableName: this.counterTable,
+        Key: { pk: `RATE#${key}#${windowNumber}`, sk: "COUNT" },
+        UpdateExpression: "ADD hits :one SET expiresAt = :exp",
+        ExpressionAttributeValues: { ":one": 1, ":exp": (windowNumber + 1) * windowSeconds + 3600 },
+        ReturnValues: "UPDATED_NEW",
+      }),
+    );
+    return Number(res.Attributes?.hits ?? 1);
   }
 
   private async queryAll<T>(kind: string): Promise<T[]> {
