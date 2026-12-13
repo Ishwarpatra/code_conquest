@@ -1,14 +1,18 @@
 import type { Band, FindingCategory, ProjectStatus, Role, Severity } from "./api/types";
+import type { Tab } from "./router";
 
 export const STATUS: Record<ProjectStatus, { label: string; tone: "neutral" | "busy" | "action" | "good" | "warn" | "bad" }> = {
   awaiting_upload: { label: "Waiting for upload", tone: "neutral" },
   analysing: { label: "Analysing", tone: "busy" },
+  insights: { label: "AI Insights ready", tone: "action" },
   questions: { label: "AI Judge questions", tone: "action" },
-  stage1: { label: "Stage 1 · Fix", tone: "action" },
-  fixes_needed: { label: "Fixes needed", tone: "warn" },
-  stage2: { label: "Stage 2 · Decide", tone: "action" },
-  rejected: { label: "Rejected", tone: "bad" },
-  stage3: { label: "Stage 3 · Full review", tone: "action" },
+  judging: { label: "AI Judge deciding", tone: "busy" },
+  rejected: { label: "Rejected by AI Judge", tone: "bad" },
+  judge_approved: { label: "Approved by AI Judge", tone: "action" },
+  council_discuss: { label: "Council discussing", tone: "busy" },
+  council_questions: { label: "Council questions", tone: "action" },
+  council_debate: { label: "Council debating", tone: "busy" },
+  awaiting_human: { label: "Waiting for human review", tone: "action" },
   scored: { label: "Scored", tone: "good" },
   attention: { label: "Needs attention", tone: "bad" },
 };
@@ -32,14 +36,12 @@ export const CATEGORY: Record<FindingCategory, string> = {
   quality: "Quality",
 };
 
-/** Ordered milestones for the stage tracker. */
+/** Ordered milestones for the progress tracker. */
 export const MILESTONES = [
   { id: "upload", label: "Upload" },
   { id: "insights", label: "AI Insights" },
   { id: "judge", label: "AI Judge" },
-  { id: "stage1", label: "Stage 1 · Fix" },
-  { id: "stage2", label: "Stage 2 · Decide" },
-  { id: "stage3", label: "Stage 3 · Review" },
+  { id: "council", label: "AI Council" },
   { id: "score", label: "Score" },
 ] as const;
 
@@ -50,22 +52,45 @@ export function milestoneIndex(status: ProjectStatus): number {
     case "attention":
       return 0;
     case "analysing":
+    case "insights":
       return 1;
     case "questions":
-      return 2;
-    case "stage1":
-    case "fixes_needed":
-      return 3;
-    case "stage2":
+    case "judging":
     case "rejected":
-      return 4;
-    case "stage3":
-      return 5;
+      return 2;
+    case "judge_approved":
+    case "council_discuss":
+    case "council_questions":
+    case "council_debate":
+      return 3;
+    case "awaiting_human":
     case "scored":
-      return 6;
+      return 4;
   }
 }
 
-export function scorePreview(ratings: Record<string, number>, criteria: { id: string; weight: number }[]): number {
-  return Math.round(criteria.reduce((sum, c) => sum + ((ratings[c.id] ?? 0) / 10) * c.weight, 0) * 10) / 10;
+/** The tab a project is most useful on right now. */
+export function tabForStatus(status: ProjectStatus): Tab {
+  switch (status) {
+    case "questions":
+    case "judging":
+    case "rejected":
+    case "judge_approved":
+      return "judge";
+    case "council_discuss":
+    case "council_questions":
+    case "council_debate":
+      return "council";
+    case "awaiting_human":
+      return "judge";
+    case "scored":
+      return "report";
+    default:
+      return "insights";
+  }
+}
+
+/** Statuses where an AI step is working in the background and the page should keep polling. */
+export function aiWorking(status: ProjectStatus): boolean {
+  return status === "judging" || status === "council_discuss" || status === "council_debate";
 }
