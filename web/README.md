@@ -5,15 +5,19 @@ React + TypeScript + Vite frontend for codeconquest (verified proof of work for 
 ## Screens
 
 - **Landing**: what the platform does, and sign-in: a demo role picker, or Cognito sign-up, email confirmation and sign-in.
-- **Dashboard**: project teams see their projects and an upload box; reviewers see what's waiting for their decision first; admins see everything.
-- **Project**: a progress tracker (Upload → AI Insights → AI Judge → Stage 1 → 2 → 3 → Score) and four tabs:
-  - **AI Insights**: live analysis progress, then the summary, strengths, files analysed or skipped, and findings with severity, evidence and suggested fix. Reviewers can dismiss findings (with a reason) or add their own.
-  - **AI Judge**: the logic check, conflicts between claims and code, and the questions; the team answers here.
-  - **Review board**: a card per stage with assigned reviewers, the stage checklist, decisions and comments, and the decision form for whoever's turn it is (Stage 3 has rating sliders with a live score). Admins can change reviewers per stage.
-  - **Report**: score and criterion breakdown, findings, Q&A, decision history and the audit log. Prints to PDF.
-- **Admin**: roles and default review stages for each person.
+- **Landing page** (signed out): a product page with the hero, how it works, a looping AI Judge scene, a looping AI Council scene (members talk, question the team, vote with triangles, and the score gauge fills), roles, a Demo section (a scripted tour, plus quick-start roles in demo mode), a short FAQ and a footer. The header has small **Demo** and **Sign in** buttons. Scenes only animate while on screen, and all motion stops with `prefers-reduced-motion`. Code is in `src/landing/`.
+- **Sign in** (`#/signin`): its own page. Email and password with create account and confirm code in Cognito mode, or the demo role picker in demo mode.
+- **Dashboard**: project teams see their projects and an upload box; reviewers and admins see everything. Projects waiting for you come first.
+- **Project**: a progress tracker (Upload → AI Insights → AI Judge → AI Council → Score) and four tabs:
+  - **AI Insights**: live analysis progress, then the summary, files analysed or skipped, and findings with severity, evidence and suggested fix. **Help me fix this** on a finding shows a short code edit (never applied). The owner is asked whether to continue to the AI Judge. Reviewers can dismiss findings (with a reason) or add their own.
+  - **AI Judge**: an animated triangle robot at a desk. It types, searches, thinks, raises an eyebrow and reads out its questions, then shows APPROVED or REJECTED with reasons. After an approval the owner is asked whether to send it to the AI Council (or told it isn't needed).
+  - **AI Council**: a triangle table with the seated triangle robots, each with a role prop. Phase 1 discussion, phase 2 the council's own questions to the team, phase 3 debate. Votes are triangles; the score is a triangle gauge that fills green, amber or red, with the issues to fix. "Who is seated, and why" explains the council's size.
+  - **Report**: score and criterion breakdown, findings, Q&A, the judge's verdict, the council's stances and the audit log. Prints to PDF.
+- **Admin**: roles for each person.
 
-Fixes requested, rejections and failed analyses show their reasons, with a re-upload box for the team.
+All the motion is decorative and switches off with `prefers-reduced-motion`.
+
+Rejections and failed analyses show their reasons, with a re-upload box for the team. A failed background AI step shows a "Try again" button to the owner.
 
 ## Setup
 
