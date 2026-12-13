@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { HeuristicAnalyzer } from "../src/audit/analyzer";
 import { createAuditApi } from "../src/audit/api";
-import { STAGE_INFO } from "../src/audit/model";
+import { inlineDispatch } from "../src/audit/ai-tasks";
 import { runPipeline } from "../src/audit/pipeline";
 import { MemoryFileStorage } from "../src/audit/storage";
 import { MemoryAuditStore } from "../src/audit/store";
@@ -20,15 +20,15 @@ function setup() {
   const storage = new MemoryFileStorage();
   let n = 0;
   const newId = () => `id${++n}x${"abcdef0123456789"[n % 16]}`;
-  const audit = createAuditApi({ store, storage, authMode: "demo", newId });
-  const handler = createHandler(noItems, { audit });
   const deps = { store, storage, analyzer: new HeuristicAnalyzer(), now: () => new Date().toISOString(), newId };
+  const audit = createAuditApi({ store, storage, authMode: "demo", newId, dispatch: inlineDispatch(deps) });
+  const handler = createHandler(noItems, { audit });
   const call = async (as: string | undefined, method: string, path: string, body?: unknown) => {
     const res = await handler(event(method, path, { ...(as ? { demoUser: as } : {}), body }));
     return { status: res.statusCode, headers: res.headers ?? {}, raw: res.body ?? "", body: parse<any>(res) };
   };
 
-  /** Takes a project all the way through the three stages to "scored". */
+  /** Takes a project through the AI Judge (fast track) and a human reviewer's acceptance to "scored". */
   async function scoredProject(opts: { description?: string } = {}) {
     const created = await call("demo-team-asha", "POST", "/projects", {
       name: "Demand forecast",
@@ -42,19 +42,23 @@ function setup() {
     expect(storage.acceptUpload(ticket.fields.token!, ticket.fields.key!, bytes)).toEqual({ ok: true });
     await runPipeline(deps, ticket.fields.key!, bytes.length);
 
-    let p = (await call("demo-team-asha", "GET", `/projects/${id}`)).body.project;
-    if (p.status === "questions") {
-      const answers = p.questions.map((q: { id: string }) => ({ questionId: q.id, answer: TEAM_ANSWER }));
-      p = (await call("demo-team-asha", "POST", `/projects/${id}/answers`, { answers })).body.project;
+    const must = async (as: string, method: string, path: string, body?: unknown) => {
+      const res = await call(as, method, path, body);
+      if (!res.body?.project) throw new Error(`${method} ${path} failed: ${res.status} ${res.raw}`);
+      return res.body.project;
+    };
+    let p = await must("demo-team-asha", "POST", `/projects/${id}/advance`, {});
+    expect(p.status).toBe("questions");
+    const answers = p.questions.map((q: { id: string }) => ({ questionId: q.id, answer: `${TEAM_ANSWER} A full, specific answer from the team.` }));
+    p = await must("demo-team-asha", "POST", `/projects/${id}/answers`, { answers });
+    expect(p.status).toBe("judge_approved");
+    p = await must("demo-team-asha", "POST", `/projects/${id}/advance`, {});
+    if (p.status === "council_questions") {
+      const councilAnswers = p.council.questions.map((q: { id: string }) => ({ questionId: q.id, answer: `${TEAM_ANSWER} A full, specific answer from the team.` }));
+      p = await must("demo-team-asha", "POST", `/projects/${id}/council/answers`, { answers: councilAnswers });
     }
-    expect(p.status).toBe("stage1");
-
-    const checklist = (stage: 1 | 2 | 3) => Object.fromEntries(STAGE_INFO[stage].checklist.map((item) => [item.id, true]));
-    for (const who of ["demo-domain", "demo-privacy"]) await call(who, "POST", `/projects/${id}/reviews`, { stage: 1, decision: "pass", checklist: checklist(1), comment: REVIEWER_COMMENT });
-    for (const who of ["demo-legal", "demo-ethics"]) await call(who, "POST", `/projects/${id}/reviews`, { stage: 2, decision: "accept", checklist: checklist(2), comment: REVIEWER_COMMENT });
-    const ratings = { feasibility: 8, value: 7, validity: 6, privacy: 9, ethics: 8 };
-    for (const who of ["demo-caio", "demo-advisor"]) await call(who, "POST", `/projects/${id}/reviews`, { stage: 3, decision: "score", ratings, checklist: checklist(3), comment: REVIEWER_COMMENT });
-    p = (await call("demo-team-asha", "GET", `/projects/${id}`)).body.project;
+    expect(p.status).toBe("awaiting_human");
+    p = await must("demo-domain", "POST", `/projects/${id}/human-review`, { decision: "accept", comment: REVIEWER_COMMENT });
     expect(p.status).toBe("scored");
     return { id, bytes };
   }
@@ -63,7 +67,7 @@ function setup() {
 }
 
 describe("public evidence page", () => {
-  it("cannot be switched on before every stage has signed off", async () => {
+  it("cannot be switched on before the project is scored", async () => {
     const { call } = setup();
     const created = await call("demo-team-asha", "POST", "/projects", { name: "Early", description: "Not reviewed yet.", fileName: FILE, fileSize: 2000 });
     const id = created.body.project.id;
@@ -87,9 +91,10 @@ describe("public evidence page", () => {
     expect(page.status).toBe(200);
     const e = page.body.evidence;
     expect(e.project).toMatchObject({ name: "Demand forecast", studentName: "Asha Rao", version: 1, fileName: FILE });
-    expect(e.score).toMatchObject({ total: 75, band: "approved", reviewers: 2 });
-    expect(e.signoffs).toHaveLength(6);
-    expect(e.signoffs.map((s: { stage: number }) => s.stage)).toEqual([1, 1, 2, 2, 3, 3]);
+    expect(e.score).toMatchObject({ reviewers: 1 });
+    expect(e.score.total).toBeGreaterThan(0);
+    expect(e.signoffs.map((s: { stageTitle: string }) => s.stageTitle)).toEqual(["AI Judge", "Human review"]);
+    expect(e.signoffs[1]).toMatchObject({ reviewerName: "Meera Iyer", decision: "accepted" });
     // The trust anchor: the hash of the very file that was reviewed.
     expect(e.project.fileSha256).toBe(createHash("sha256").update(bytes).digest("hex"));
     expect(e.ai.analyser).toBeTruthy();
