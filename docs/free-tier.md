@@ -22,7 +22,8 @@ These are added for the audit platform and are not covered by the starter's note
 
 - **Amazon Bedrock:** every analysed project makes model calls (one per batch of files, one to combine when there are several batches, and one for the AI Judge; invalid output is requested once more). Charges are per input and output token and depend on the model. Unchanged files reuse cached results. Use `-c analyzer=heuristic` for a demo with no model charges. See [Bedrock pricing](https://aws.amazon.com/bedrock/pricing/).
 - **DynamoDB audit table:** on-demand (pay per request) because project items are several KB each. Check current on-demand pricing and whether credits apply to your plan.
-- **S3:** stores uploads (up to 20 MB each), extracted text and cached results; all expire after `uploadRetentionDays` (default 30). Requests and storage are billed. See [S3 pricing](https://aws.amazon.com/s3/pricing/).
+- **S3:** stores original uploads (up to 20 MB each), extracted text and cached results; all expire after `uploadRetentionDays` (default 30). Confirm that this default matches the organization's data policy before deployment. Requests and storage are billed. See [S3 pricing](https://aws.amazon.com/s3/pricing/).
+- **Audit event table:** decisions and workflow events are stored separately and append-only to the application role. They are retained indefinitely by default; `auditRetentionDays` enables TTL and should only be set to an approved period.
 - **Step Functions (Standard workflows):** billed per state transition; each analysis is about 5 to 10 transitions including retries. See [Step Functions pricing](https://aws.amazon.com/step-functions/pricing/).
 - **EventBridge:** S3 events delivered to EventBridge, one per upload.
 - **Lambda:** the pipeline function uses 1024 MB and can run for minutes while waiting for Bedrock, so it uses far more GB-seconds per project than the API function.

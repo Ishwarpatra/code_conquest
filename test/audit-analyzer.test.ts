@@ -120,11 +120,38 @@ describe("Bedrock analyser", () => {
     expect(batchFiles(big.slice(0, 1)).batches).toHaveLength(1);
   });
 
-  it("reports long-file truncation and files beyond the six-batch limit", () => {
+  it("splits long files and analyses every file without truncation", () => {
     const big = Array.from({ length: 7 }, (_, i) => ({ path: `f${i}.py`, kind: "code" as const, text: "x".repeat(60_001) }));
     const coverage = batchFiles(big);
-    expect(coverage.batches).toHaveLength(6);
-    expect(coverage.truncatedFiles).toHaveLength(6);
-    expect(coverage.skippedFiles).toEqual(["f6.py"]);
+    expect(coverage.batches).toHaveLength(14);
+    expect(coverage.truncated).toBe(false);
+    expect(coverage.truncatedFiles).toEqual([]);
+    expect(coverage.skippedFiles).toEqual([]);
+    for (const file of big) {
+      const parts = coverage.batches.flat().filter((chunk) => chunk.path === file.path);
+      expect(parts.map((part) => part.text).join("")).toBe(file.text);
+      expect(parts).toHaveLength(2);
+    }
+  });
+
+  it("sends every chunk to Bedrock and reports complete per-file coverage", async () => {
+    const partial = { summary: "Project part.", findings: [] };
+    const { client, send } = fakeClient([partial, partial, { summary: "Complete project.", findings: [] }]);
+    const files = [
+      { path: "long.py", kind: "code" as const, text: "x".repeat(60_001) },
+      { path: "small.py", kind: "code" as const, text: "print('covered')" },
+    ];
+
+    const result = await new BedrockAnalyzer(client, "m").analyse({ description: "d", files });
+
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(result.coverage).toEqual({ analysedFiles: ["long.py", "small.py"], truncatedFiles: [], skippedFiles: [] });
+    const prompts = send.mock.calls.map((call) => {
+      const input = (call as unknown as [{ input: Record<string, any> }])[0].input;
+      return input.messages[0].content[0].text as string;
+    });
+    expect(prompts[0]).toContain("[chunk 1 of 2");
+    expect(prompts[1]).toContain("[chunk 2 of 2");
+    expect(prompts.join("\n")).toContain('<file path="small.py"');
   });
 });

@@ -130,12 +130,22 @@ export async function runStep(step: string, state: StepState, deps: PipelineDeps
         .digest("hex");
       const cacheKey = `cache/${hash}.json`;
       let analysis: AnalysisResult;
+      let cacheMiss = false;
       try {
         analysis = await deps.storage.getJson<AnalysisResult>(cacheKey);
       } catch {
         analysis = await deps.analyzer.analyse({ description: scanned.description, files: scanned.files });
-        await deps.storage.putJson(cacheKey, analysis);
+        cacheMiss = true;
       }
+      const coverage = analysis.coverage;
+      if (coverage) {
+        const analyzed = new Set(coverage.analysedFiles);
+        const missing = scanned.files.some((file) => !analyzed.has(file.path));
+        if (missing || coverage.truncatedFiles.length > 0 || coverage.skippedFiles.length > 0) {
+          throw new Error("Analysis did not cover every extracted text file. The report was not completed.");
+        }
+      }
+      if (cacheMiss) await deps.storage.putJson(cacheKey, analysis);
       await deps.storage.putJson(work(state, "analysis"), analysis);
       await progress(deps, state, 80, "AI Insights ready");
       return state;

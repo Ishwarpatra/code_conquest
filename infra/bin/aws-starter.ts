@@ -17,6 +17,8 @@ const analyzerContext = app.node.tryGetContext("analyzer");
 const analyzer = analyzerContext === "heuristic" ? "heuristic" : "bedrock";
 const bedrockModelId = app.node.tryGetContext("bedrockModelId") as string | undefined;
 const uploadRetentionDays = Number(app.node.tryGetContext("uploadRetentionDays") ?? 30);
+const auditRetentionContext = app.node.tryGetContext("auditRetentionDays");
+const auditRetentionDays = auditRetentionContext === undefined ? undefined : Number(auditRetentionContext);
 const maxUploadMb = Number(app.node.tryGetContext("maxUploadMb") ?? 20);
 
 const account = process.env.CDK_DEFAULT_ACCOUNT;
@@ -30,6 +32,7 @@ new AwsStarterStack(app, "AwsServerlessStarterStack", {
   analyzer,
   bedrockModelId,
   uploadRetentionDays,
+  auditRetentionDays,
   maxUploadMb,
 });
 

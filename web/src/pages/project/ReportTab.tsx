@@ -127,8 +127,8 @@ export function ReportTab({ project }: { project: Project }) {
       <details className="card" open={false}>
         <summary className="card-title">Audit log ({r.audit.length} events)</summary>
         <ol className="audit-log">
-          {r.audit.map((a, i) => (
-            <li key={i}><time dateTime={a.at}>{fullDate(a.at)}</time> · <strong>{a.actorName}</strong> · {a.detail}</li>
+          {r.audit.map((a) => (
+            <li key={a.id}><time dateTime={a.at}>{fullDate(a.at)}</time> · <strong>{a.actorName}</strong> · {a.detail}</li>
           ))}
         </ol>
       </details>

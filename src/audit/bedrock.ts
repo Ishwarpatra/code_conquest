@@ -102,40 +102,75 @@ const JUDGE_TOOL: ToolSpecification = {
 };
 
 const BATCH_CHARS = 60_000;
-const MAX_BATCHES = 6;
+const FILE_OVERHEAD_CHARS = 512;
 
-function fileBlock(f: TextFile, maxChars: number): string {
-  const body = f.text.length > maxChars ? `${f.text.slice(0, maxChars)}\n[... truncated ...]` : f.text;
-  // Neutralise anything that could close the wrapper tag early.
-  return `<file path="${f.path.replace(/"/g, "'")}" kind="${f.kind}">\n${body.replace(/<\/?file\b/gi, "<_file")}\n</file>`;
+interface AnalysisChunk extends TextFile {
+  chunk?: { index: number; total: number; startLine: number; endLine: number };
 }
 
-/** Groups files into batches of roughly BATCH_CHARS, summarising file by file. */
-export function batchFiles(files: TextFile[]): { batches: TextFile[][]; truncated: boolean; truncatedFiles: string[]; skippedFiles: string[] } {
+function fileBlock(f: AnalysisChunk): string {
+  const chunk = f.chunk
+    ? `\n[chunk ${f.chunk.index} of ${f.chunk.total}; lines ${f.chunk.startLine}-${f.chunk.endLine}]\n`
+    : "\n";
+  // Neutralise anything that could close the wrapper tag early.
+  return `<file path="${f.path.replace(/"/g, "'")}" kind="${f.kind}">${chunk}${f.text.replace(/<\/?file\b/gi, "<_file")}\n</file>`;
+}
+
+function splitFile(file: TextFile): AnalysisChunk[] {
+  const maxChars = BATCH_CHARS - FILE_OVERHEAD_CHARS;
+  const chunks: { text: string; startLine: number; endLine: number }[] = [];
+  let offset = 0;
+  let line = 1;
+  while (offset < file.text.length || (offset === 0 && file.text.length === 0)) {
+    let end = Math.min(offset + maxChars, file.text.length);
+    if (end < file.text.length) {
+      const newline = file.text.lastIndexOf("\n", end - 1);
+      if (newline >= offset + Math.floor(maxChars / 2)) end = newline + 1;
+    }
+    if (end < file.text.length && end > offset) {
+      const last = file.text.charCodeAt(end - 1);
+      if (last >= 0xd800 && last <= 0xdbff) end -= 1;
+    }
+    const text = file.text.slice(offset, end);
+    const lineCount = text.split("\n").length;
+    const endLine = line + Math.max(0, lineCount - (text.endsWith("\n") ? 2 : 1));
+    chunks.push({ text, startLine: line, endLine });
+    line += text.split("\n").length - 1;
+    offset = end;
+    if (!file.text.length) break;
+  }
+  return chunks.map((chunk, index) => ({
+    ...file,
+    text: chunk.text,
+    ...(chunks.length > 1
+      ? { chunk: { index: index + 1, total: chunks.length, startLine: chunk.startLine, endLine: chunk.endLine } }
+      : {}),
+  }));
+}
+
+/** Splits long files without dropping content, then packs chunks into requests. */
+export function batchFiles(files: TextFile[]): { batches: AnalysisChunk[][]; truncated: false; truncatedFiles: string[]; skippedFiles: string[] } {
   const ordered = [...files].sort((a, b) => rank(a) - rank(b));
-  const batches: TextFile[][] = [];
-  let current: TextFile[] = [];
+  const chunks = ordered.flatMap(splitFile);
+  const batches: AnalysisChunk[][] = [];
+  let current: AnalysisChunk[] = [];
   let size = 0;
-  let truncated = false;
-  for (const f of ordered) {
-    const len = Math.min(f.text.length, BATCH_CHARS);
+  for (const chunk of chunks) {
+    const len = chunk.text.length + FILE_OVERHEAD_CHARS;
     if (size + len > BATCH_CHARS && current.length) {
       batches.push(current);
       current = [];
       size = 0;
     }
-    current.push(f);
+    current.push(chunk);
     size += len;
   }
   if (current.length) batches.push(current);
-  if (batches.length > MAX_BATCHES) truncated = true;
-  const included = batches.slice(0, MAX_BATCHES);
-  const includedPaths = new Set(included.flatMap((batch) => batch.map((file) => file.path)));
   return {
-    batches: included,
-    truncated,
-    truncatedFiles: included.flatMap((batch) => batch.filter((file) => file.text.length > BATCH_CHARS).map((file) => file.path)),
-    skippedFiles: files.filter((file) => !includedPaths.has(file.path)).map((file) => file.path),
+    batches,
+    truncated: false,
+    truncatedFiles: [],
+    skippedFiles: [],
   };
 }
 
@@ -181,32 +216,56 @@ export class BedrockAnalyzer implements Analyzer {
 
   async analyse({ description, files }: { description: string; files: TextFile[] }): Promise<AnalysisResult> {
     const known = new Set(files.map((f) => f.path));
-    const { batches, truncated, truncatedFiles, skippedFiles } = batchFiles(files);
+    const { batches } = batchFiles(files);
     const coverage = {
-      analysedFiles: batches.flatMap((batch) => batch.map((file) => file.path)),
-      truncatedFiles,
-      skippedFiles,
+      analysedFiles: [...new Set(batches.flatMap((batch) => batch.map((file) => file.path)))],
+      truncatedFiles: [],
+      skippedFiles: [],
     };
     const partials: AnalysisResult[] = [];
     for (const [i, batch] of batches.entries()) {
       const prompt =
         `Team's description of the project (their claims):\n<description>\n${description}\n</description>\n\n` +
-        `Files, part ${i + 1} of ${batches.length}:\n\n${batch.map((f) => fileBlock(f, BATCH_CHARS)).join("\n\n")}\n\n` +
+        `Files, part ${i + 1} of ${batches.length}:\n\n${batch.map(fileBlock).join("\n\n")}\n\n` +
         "Analyse these files. Summarise what they do and report findings with evidence and fixes.";
       const includedInBatch = new Set(batch.map((file) => file.path));
       partials.push(await this.validated(REPORT_TOOL, prompt, (raw) => validateAnalysis(raw, includedInBatch)));
     }
+    if (partials.length === 0) {
+      return {
+        summary: "No readable files were available for analysis.",
+        strengths: [],
+        findings: [],
+        dropped: 0,
+        coverage,
+      };
+    }
     const dropped = partials.reduce((n, p) => n + p.dropped, 0);
     if (partials.length === 1) return { ...partials[0]!, dropped, coverage };
 
-    // Combine the per-batch results into one report.
-    const combinePrompt =
-      `Team's description:\n<description>\n${description}\n</description>\n\n` +
-      `The project was analysed in ${partials.length} parts${truncated ? " (the largest projects are truncated)" : ""}. Partial results:\n\n` +
-      partials.map((p, i) => `<part n="${i + 1}">\n${JSON.stringify({ summary: p.summary, strengths: p.strengths, findings: p.findings.map((f) => ({ issue: f.title, severity: f.severity, category: f.category, evidence: f.evidence, fix: f.fix })) })}\n</part>`).join("\n\n") +
-      `\n\nKnown file paths: ${[...known].join(", ")}\n\nMerge these into one report: one overall summary, deduplicated findings (keep the evidence file paths exactly), and strengths.`;
-    const merged = await this.validated(REPORT_TOOL, combinePrompt, (raw) => validateAnalysis(raw, known));
-    return { ...merged, dropped: dropped + merged.dropped, coverage };
+    // Merge hierarchically so many chunks do not produce one oversized prompt.
+    let level = partials;
+    let mergeDropped = 0;
+    while (level.length > 1) {
+      const next: AnalysisResult[] = [];
+      for (let i = 0; i < level.length; i += 4) {
+        const group = level.slice(i, i + 4);
+        if (group.length === 1) {
+          next.push(group[0]!);
+          continue;
+        }
+        const combinePrompt =
+          `Team's description:\n<description>\n${description}\n</description>\n\n` +
+          `The project was analysed in parts. Partial results:\n\n` +
+          group.map((p, j) => `<part n="${j + 1}">\n${JSON.stringify({ summary: p.summary, strengths: p.strengths, findings: p.findings.map((f) => ({ issue: f.title, severity: f.severity, category: f.category, evidence: f.evidence, fix: f.fix })) })}\n</part>`).join("\n\n") +
+          `\n\nKnown file paths: ${[...known].join(", ")}\n\nMerge these into one report: one overall summary, deduplicated findings (keep the evidence file paths exactly), and strengths.`;
+        const merged = await this.validated(REPORT_TOOL, combinePrompt, (raw) => validateAnalysis(raw, known));
+        mergeDropped += merged.dropped;
+        next.push(merged);
+      }
+      level = next;
+    }
+    return { ...level[0]!, dropped: dropped + mergeDropped, coverage };
   }
 
   async judge({ description, summary, findings }: { description: string; summary: string; findings: DraftFinding[] }): Promise<JudgeResult> {

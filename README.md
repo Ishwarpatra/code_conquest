@@ -11,7 +11,7 @@ Built on the AWS Serverless Starter: TypeScript, AWS CDK, API Gateway HTTP API, 
 1. **Upload**: `.zip`, `.tar.gz`, `.ipynb` or source files go straight to S3 with a short-lived, size-limited link.
 2. **Safe extraction**: archives are read in memory with size, count and path limits. Datasets, binaries and unsafe paths are skipped. Uploaded code is never run.
 3. **Secret and personal-data scan**: keys, tokens, passwords, emails, phone, PAN, Aadhaar and card numbers are masked before any model sees them, and exposed secrets become findings of their own.
-4. **AI Insights**: Bedrock returns structured JSON (summary, findings with severity, evidence file and location, and a fix). Large projects are summarised file by file, then combined. Output is validated; anything invalid is requested once more and never shown as a finding, and findings that cite files that weren't uploaded are dropped.
+4. **AI Insights**: Bedrock returns structured JSON (summary, findings with severity, evidence file and location, and a fix). Long files are split into line-aware chunks and every readable extracted file is covered; incomplete coverage prevents a completed report. Output is validated; anything invalid is requested once more and never shown as a finding, and findings that cite files that weren't uploaded are dropped.
 5. **AI Judge**: a second prompt compares the description with the findings, lists conflicts, and asks the team 2 or 3 questions.
 6. **Three-stage review** with at least one assigned reviewer per stage, every assigned reviewer required, completed checklists for pass/accept/score decisions, no self-review, written reasons for rejections, and reviewer finding overrides.
 7. **Report**: score with criterion breakdown, findings, Q&A, decision history and the audit log; printable to PDF.
@@ -59,7 +59,7 @@ pnpm cdk:synth
 cd web && pnpm test && pnpm build
 ```
 
-The frontend's flow tests drive the UI against the real backend handler in memory; they're skipped if the root dependencies aren't installed.
+The frontend's flow tests drive the UI against the real backend handler in memory; they're skipped if the root dependencies aren't installed. `cd web && pnpm test:e2e` runs the full review lifecycle in Chromium against the local API and Vite frontend; install its browser once with `pnpm exec playwright install chromium`.
 
 ## AWS deployment (owner-run only)
 
@@ -84,7 +84,8 @@ The frontend's flow tests drive the UI against the real backend handler in memor
 | `corsOrigins` | `http://localhost:5173` | Exact origins allowed by the API and the upload bucket. |
 | `analyzer` | `bedrock` | `heuristic` uses the rule-based analyser and makes no model calls. |
 | `bedrockModelId` | `global.anthropic.claude-haiku-5-5` | Any Bedrock model or inference profile ID that supports tool use in the Converse API. |
-| `uploadRetentionDays` | `30` | Uploads, extracted text and cached results are deleted after this many days. |
+| `uploadRetentionDays` | `30` | Original uploads and derived work/cache objects are deleted after this many days. Confirm this duration against your data policy before deployment. |
+| `auditRetentionDays` | unset | Audit decisions and events are retained indefinitely unless you set an explicit number of days. This is separate from upload retention. |
 | `maxUploadMb` | `20` | Upload size limit. |
 | `billingMode` | `provisioned` | Starter items table only (1 RCU / 1 WCU). The audit table is always on-demand. |
 
@@ -102,15 +103,16 @@ Sign out and in again so the token carries the group. As admin, set other people
 ## Security and privacy
 
 - Role-based access: teams see only their own projects (others get 404); reviewers and admins see all.
+- In Cognito mode, the Cognito `admin` group is authoritative for admin privileges. Removing a member demotes their stored profile to reviewer on the next API request; role profiles alone cannot grant admin access.
 - Encryption in transit (HTTPS only; the bucket denies non-TLS requests) and at rest (S3-managed keys, and DynamoDB's default encryption).
-- An audit log records every upload, analysis, answer, decision, finding override and reassignment.
-- Deletion rule: original uploads, masked work data and analysis cache expire after `uploadRetentionDays` (default 30). Unmasked extracted text is deleted immediately after scanning; project records stay until you delete them.
+- Audit events are written to a separately keyed DynamoDB table, transactionally with project changes. The application can append and read events but has no event update/delete permission. By default they are retained indefinitely; `auditRetentionDays` enables DynamoDB TTL when an approved retention period is chosen.
+- Deletion rule: original uploads, masked work data and analysis cache expire after `uploadRetentionDays` (default 30). Unmasked extracted text is deleted immediately after scanning; project records stay until you delete them. Confirm the 30-day upload default against the organization's data policy before deployment.
 - File contents and project descriptions are treated as untrusted data: never executed, secrets and personal data are masked before model calls, file content is wrapped against prompt injection, and model output is schema-validated.
 - AI findings can be wrong or incomplete. The platform supports compliance checks; it does not certify legal compliance.
 
 ## Cleanup
 
-`pnpm cdk:destroy` removes the stack but **retains** both DynamoDB tables and the upload bucket to avoid accidental data loss; retained resources can keep incurring charges. After confirming the data can go, delete them in the AWS Console or CLI (empty the bucket first). Also review CloudWatch log groups and CDK bootstrap resources. Never run cleanup against an account or Region you haven't verified.
+`pnpm cdk:destroy` removes the stack but **retains** its DynamoDB tables and the upload bucket to avoid accidental data loss; retained resources can keep incurring charges. After confirming the data can go, delete them in the AWS Console or CLI (empty the bucket first). Also review CloudWatch log groups and CDK bootstrap resources. Never run cleanup against an account or Region you haven't verified.
 
 ## Repository layout
 

@@ -13,7 +13,8 @@ flowchart LR
       WEB -->|HTTPS JSON + JWT| API[API Gateway HTTP API]
       API --> HANDLER[API Lambda]
       WEB -->|Size-limited presigned POST| S3[(Encrypted S3 uploads)]
-      HANDLER --> DB[(DynamoDB audit table)]
+      HANDLER --> DB[(DynamoDB project and profile table)]
+      HANDLER --> EVENTS[(Append-only audit events table)]
     end
     S3 -->|Object Created| EB[EventBridge]
     EB --> SF[Step Functions]
@@ -27,7 +28,8 @@ flowchart LR
     EXTRACT -->|temporary raw extraction| S3
     MASK -->|masked work data| S3
     INSIGHTS -->|cache and results| S3
-    JUDGE -->|findings, answers, audit events| DB
+    JUDGE -->|findings and answers| DB
+    JUDGE -->|analysis events| EVENTS
     API -->|review and report routes| HANDLER
     subgraph C[4. Three-stage human review]
       FIX[Stage 1<br/>Fix] --> DECIDE[Stage 2<br/>Legal and ethics decision]
@@ -37,6 +39,7 @@ flowchart LR
     end
     JUDGE --> FIX
     DB --> SCORE[5. Weighted score and report]
+    EVENTS --> SCORE
     FULL -->|all assigned reviewers complete| DB
     SCORE --> WEB
 ```
@@ -49,21 +52,22 @@ flowchart LR
 
 ## Data model
 
-One DynamoDB table (on-demand), single-table layout:
+Two DynamoDB tables (on-demand) separate mutable project state from append-only audit evidence:
 
 | Item | Keys | Contents |
 | --- | --- | --- |
-| Project | `pk=PROJECT#<id>`, `sk=META`, `gsi1pk=PROJECT` | name, description (claims), owner, version, status, progress, file, assignments per stage, insights, findings, questions and answers, reviews, score, audit log, `rev` |
+| Project | `pk=PROJECT#<id>`, `sk=META`, `gsi1pk=PROJECT` | name, description (claims), owner, version, status, progress, file, assignments per stage, insights, findings, questions and answers, reviews, score, `rev` |
 | User | `pk=USER#<id>`, `sk=PROFILE`, `gsi1pk=USER` | name, role, title, default stages |
+| Audit event | `pk=PROJECT#<id>`, `sk=EVENT#<timestamp>#<event-id>` | immutable timestamp, actor, action and detail; inserted transactionally with project changes |
 
-Each project is one item, written with a revision check, so concurrent reviewers can't break the stage rules. A conservative 350 KiB serialized-item limit rejects oversized records before DynamoDB's 400 KiB hard limit can fail the write. Every new project must have at least one reviewer assigned in each stage.
+Each project is one item, written with a revision check, so concurrent reviewers can't break the stage rules. Audit events are written in the same transaction but stored separately. Application roles have `PutItem` and report-read access on the event table, but no update or delete permissions; conditional writes prevent replacing an existing event. Audit TTL is unset by default (indefinite retention) and can be set with an approved `auditRetentionDays` policy. A conservative 350 KiB serialized-project limit rejects oversized records before DynamoDB's 400 KiB hard limit can fail the write. Every new project must have at least one reviewer assigned in each stage.
 
 ## Analysis approach
 
 | Choice | Selected | Reason |
 | --- | --- | --- |
 | Model | Existing model on Bedrock, Converse API with a forced tool call | Structured JSON without training; schema-validated |
-| Large projects | Batch files (~60k characters each, up to 6), then combine | Simpler than a search index |
+| Large projects | Split long files at line boundaries into ~59k-character chunks, analyze every chunk, then merge results hierarchically | Avoids truncation and a fixed batch ceiling; incomplete coverage fails the workflow |
 | Code checking | Read only, never run | Avoids executing unknown code |
 | Secrets and personal data | Regex scan and mask before the model | The model never sees them; secrets don't depend on the model noticing |
 | Invalid output | Ask once more, then fail the step | Never shown as a finding |
@@ -75,7 +79,8 @@ Each project is one item, written with a revision check, so concurrent reviewers
 - The audit table is on-demand: project items are several KB, which the starter's 1 WCU would throttle.
 - Pipeline Lambda: 1024 MB, 10-minute timeout, reserved concurrency 3. API Lambda: 128 MB, reserved concurrency 5.
 - Uploads capped at 20 MB; extraction capped at 400 files, 256 KB per file, 3 MB of text and 120 MB unpacked.
-- Uploads, work data and cache expire after 30 days (configurable).
+- Original uploads, work data and cache expire after 30 days by default (configurable); confirm the duration against the data policy before deployment.
+- Audit events are separate from project snapshots and retained indefinitely unless `auditRetentionDays` is configured.
 - Tables and the bucket are retained on `cdk destroy`.
 - CDK enables Cognito by default. Demo mode requires the explicit `-c enableCognitoAuth=false` opt-out and is clearly labelled in the UI as not secure. A short post-upload polling window covers the asynchronous S3/EventBridge start delay.
 

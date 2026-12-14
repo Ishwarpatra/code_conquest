@@ -58,12 +58,13 @@ The API **and the upload bucket** must allow the exact origin the app is served 
 ```bash
 pnpm dev         # http://localhost:5173
 pnpm test        # API client, validation, and UI flows against the real backend handler
+pnpm test:e2e     # complete browser lifecycle in Chromium; install once with pnpm exec playwright install chromium
 pnpm typecheck
 pnpm build       # typecheck + production build into dist/
 pnpm preview     # serve dist/ on http://localhost:4173
 ```
 
-The flow tests import the backend from `../src/audit` and run it in memory; they're skipped if the root dependencies aren't installed. `dist/` is a static site with hash routing (`#/projects/<id>/report`), so it needs no rewrite rules. Amplify is only downloaded when auth is on.
+The flow tests import the backend from `../src/audit` and run it in memory; they're skipped if the root dependencies aren't installed. The Playwright lifecycle test starts the local API and Vite frontend, then exercises upload, questions, fixes/re-upload, all review stages, and report rendering in Chromium. `dist/` is a static site with hash routing (`#/projects/<id>/report`), so it needs no rewrite rules. Amplify is only downloaded when auth is on.
 
 ## Layout
 

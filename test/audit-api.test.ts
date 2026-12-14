@@ -87,6 +87,8 @@ describe("audit API: the demo script end to end", () => {
     const report = (await call("demo-team-asha", "GET", `/projects/${id}/report`)).body.report;
     expect(report.score.total).toBe(75);
     expect(report.decisions).toHaveLength(7);
+    expect((await call("demo-team-asha", "GET", `/projects/${id}`)).body.project.audit).toEqual([]);
+    expect(new Set(report.audit.map((a: { id: string }) => a.id)).size).toBe(report.audit.length);
     expect(report.audit.map((a: { action: string }) => a.action)).toEqual(expect.arrayContaining(["created", "uploaded", "analysed", "answered", "fixes_needed", "new_version", "decision", "scored"]));
   });
 });
@@ -144,5 +146,14 @@ describe("audit API: rules and access", () => {
     expect(anon.error).toBe("unauthorized");
     const renamed = parse<any>(await handler(event("PUT", "/me", { claims: { sub: "abc" }, body: { name: "Ira" } })));
     expect(renamed.user.name).toBe("Ira");
+  });
+
+  it("revokes stored admin access when the Cognito admin claim disappears", async () => {
+    const { handler } = setup("cognito");
+    const elevated = parse<any>(await handler(event("GET", "/me", { claims: { sub: "revoked-admin", "cognito:groups": "[admin]" } })));
+    expect(elevated.user.role).toBe("admin");
+    const revoked = parse<any>(await handler(event("GET", "/me", { claims: { sub: "revoked-admin" } })));
+    expect(revoked.user.role).toBe("reviewer");
+    expect(parse<any>(await handler(event("GET", "/me", { claims: { sub: "revoked-admin" } }))).user.role).toBe("reviewer");
   });
 });

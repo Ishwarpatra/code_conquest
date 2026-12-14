@@ -62,4 +62,49 @@ describe("analysis pipeline privacy boundary", () => {
     expect(scanned.description).not.toContain(secret);
     expect(scanned.scannerFindings.some((finding) => finding.evidence.file === "project-description.txt")).toBe(true);
   });
+
+  it("stops the workflow instead of publishing a report with incomplete analyzer coverage", async () => {
+    const store = new MemoryAuditStore();
+    const storage = new MemoryFileStorage();
+    const team = {
+      id: "team-coverage",
+      name: "Team Member",
+      role: "team" as const,
+      title: "",
+      stages: [],
+      createdAt: NOW,
+      updatedAt: NOW,
+    };
+    const newId = () => "coverage-id";
+    const project = createProject(
+      { actor: team, now: NOW, newId },
+      { name: "Coverage test", description: "A small project." },
+      { "1": ["r1"], "2": ["r2"], "3": ["r3"] },
+    );
+    const key = uploadKey(project.id, 1, "main.py");
+    const bytes = new TextEncoder().encode("print('covered')");
+    await store.saveProject({ ...project, pendingUploadKey: key });
+    storage.objects.set(key, bytes);
+    const analyzer: Analyzer = {
+      name: "incomplete-coverage-test",
+      async analyse() {
+        return {
+          summary: "Partial result.",
+          strengths: [],
+          findings: [],
+          dropped: 0,
+          coverage: { analysedFiles: [], truncatedFiles: [], skippedFiles: ["main.py"] },
+        };
+      },
+      async judge() {
+        throw new Error("The judge must not run after incomplete coverage.");
+      },
+    };
+
+    await runPipeline({ store, storage, analyzer, now: () => NOW, newId }, key, bytes.length);
+
+    const saved = await store.getProject(project.id);
+    expect(saved?.status).toBe("attention");
+    expect(saved?.failure).toContain("did not cover every extracted text file");
+  });
 });

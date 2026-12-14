@@ -1,4 +1,5 @@
 import { AuditError, conflict, forbidden, invalid } from "./errors";
+import { randomUUID } from "node:crypto";
 import {
   LIMITS,
   STAGE_INFO,
@@ -34,8 +35,7 @@ export interface Ctx {
 const clone = <T>(value: T): T => structuredClone(value);
 
 export function log(project: Project, ctx: Pick<Ctx, "actor" | "now">, action: string, detail: string): void {
-  project.audit.push({ at: ctx.now, actorId: ctx.actor.id, actorName: ctx.actor.name, action, detail });
-  if (project.audit.length > LIMITS.auditMax) project.audit.splice(0, project.audit.length - LIMITS.auditMax);
+  project.audit.push({ id: randomUUID(), at: ctx.now, actorId: ctx.actor.id, actorName: ctx.actor.name, action, detail });
 }
 
 export function systemActor(now: string): UserProfile {

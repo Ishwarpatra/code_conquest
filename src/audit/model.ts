@@ -125,6 +125,7 @@ export interface ScoreResult {
 }
 
 export interface AuditEvent {
+  id: string;
   at: string;
   actorId: string;
   actorName: string;
@@ -205,6 +206,5 @@ export const LIMITS = {
   answerMax: 2000,
   fixesMax: 20,
   findingsMax: 80,
-  auditMax: 300,
   reviewsMax: 200,
 } as const;

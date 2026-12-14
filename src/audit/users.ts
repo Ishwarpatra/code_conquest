@@ -45,8 +45,9 @@ export async function seedDemoUsers(store: AuditStore, now: string): Promise<voi
 /**
  * Works out who is calling.
  * - cognito: the API Gateway JWT authorizer has already validated the token;
- *   the profile (role, title) lives in the table. Members of the Cognito
- *   group "admin" are always admins, which is how the first admin is made.
+ *   the profile (role, title) lives in the table. The Cognito "admin" group
+ *   is authoritative for admin privileges; removing a user from the group
+ *   demotes a stored admin profile to reviewer.
  * - demo: the caller picks a demo user with the X-Demo-User header. Anyone can
  *   be anyone, so this mode is for demos only and the UI says so.
  */
@@ -72,8 +73,8 @@ export async function resolveActor(event: APIGatewayProxyEventV2, mode: AuthMode
   if (!user) {
     user = { id: sub, name: "New user", role: isAdmin ? "admin" : "team", title: "", stages: [], createdAt: now, updatedAt: now };
     await store.saveUser(user);
-  } else if (isAdmin && user.role !== "admin") {
-    user = { ...user, role: "admin", updatedAt: now };
+  } else if (isAdmin ? user.role !== "admin" : user.role === "admin") {
+    user = { ...user, role: isAdmin ? "admin" : "reviewer", updatedAt: now };
     await store.saveUser(user);
   }
   return user;

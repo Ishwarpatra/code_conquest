@@ -28,10 +28,10 @@ These identifiers are not secrets. Never ship AWS access keys, secret keys, or o
 
 | Mode | How the caller is identified |
 | --- | --- |
-| Cognito (CDK deployment default) | `Authorization: Bearer <Cognito access token>` on every route except `/config` and `/health`. The API Gateway JWT authorizer validates it. The token's `sub` is the user ID. Members of the Cognito group `admin` are always admins. |
+| Cognito (CDK deployment default) | `Authorization: Bearer <Cognito access token>` on every route except `/config` and `/health`. The API Gateway JWT authorizer validates it. The token's `sub` is the user ID. The Cognito group `admin` is authoritative for admin privileges; when that claim disappears, a stored admin profile is demoted to reviewer on the next API request. |
 | Demo (`-c enableCognitoAuth=false`, or local dev) | `X-Demo-User: <demo user id>` from the list in `GET /config`. Anyone can act as anyone, and all callers share the data. For isolated demos only. |
 
-Roles (`team`, `reviewer`, `admin`) and reviewer titles are stored by the API, not in the token. New Cognito users start as `team` with the name "New user" and set their name with `PUT /me`; an admin sets roles.
+Team/reviewer roles, reviewer titles and stages are stored by the API. In Cognito mode, the `admin` group claim is authoritative and profiles alone cannot grant admin privileges. New Cognito users start as `team` with the name "New user" and set their name with `PUT /me`; an authorized admin sets other profile roles.
 
 ## Audit platform routes
 
@@ -53,6 +53,8 @@ Roles (`team`, `reviewer`, `admin`) and reviewer titles are stored by the API, n
 | PUT | `/projects/{id}/assignments` | admin | `{ "1"?: [userId], "2"?: [...], "3"?: [...] }` | `{ project }` |
 | GET | `/projects/{id}/report` | owner, reviewer, admin | — | `{ report }` |
 
+The report's `audit` array is read from the separate append-only audit-event table. Events have stable IDs and are stored independently from mutable project snapshots; the API cannot update or delete an existing event.
+
 A team member asking for another team's project gets `404 not_found`, so projects are not revealed by ID.
 
 ### Uploading files
@@ -71,7 +73,7 @@ Accepted uploads: `.zip`, `.tar.gz`/`.tgz`, `.ipynb`, or a single source/doc fil
 
 `awaiting_upload` → `analysing` → `questions` (AI Judge questions open) → `stage1` → `stage2` → `stage3` → `scored`
 
-Side states: `fixes_needed` (Stage 1 asked for fixes; the owner uploads a new version and Stage 1 repeats), `rejected` (Stage 2 rejected; the owner may submit a new version as a fresh review), `attention` (analysis failed; `failure` explains why and the owner can upload again).
+Side states: `fixes_needed` (Stage 1 asked for fixes; the owner uploads a new version and Stage 1 repeats), `rejected` (Stage 2 rejected; the owner may submit a new version as a fresh review), `attention` (analysis failed or complete extracted-file coverage could not be established; `failure` explains why and the owner can upload again).
 
 ### Review rules
 

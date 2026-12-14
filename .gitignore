@@ -5,6 +5,8 @@ node_modules/
 !.env.example
 cdk.out/
 coverage/
+playwright-report/
+test-results/
 dist/
 *.log
 .DS_Store

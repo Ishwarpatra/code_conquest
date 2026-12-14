@@ -26,6 +26,8 @@ export interface AwsStarterStackProps extends cdk.StackProps {
   bedrockModelId?: string;
   /** Uploaded files and working data are deleted after this many days. */
   uploadRetentionDays?: number;
+  /** Audit events are retained indefinitely when this is omitted. */
+  auditRetentionDays?: number;
   maxUploadMb?: number;
 }
 
@@ -46,10 +48,16 @@ export class AwsStarterStack extends cdk.Stack {
     const analyzer = props.analyzer ?? "bedrock";
     const bedrockModelId = props.bedrockModelId ?? "global.anthropic.claude-haiku-5-5";
     const retentionDays = props.uploadRetentionDays ?? 30;
+    if (!Number.isInteger(retentionDays) || retentionDays <= 0) {
+      throw new Error("uploadRetentionDays must be a positive whole number.");
+    }
+    if (props.auditRetentionDays !== undefined && (!Number.isInteger(props.auditRetentionDays) || props.auditRetentionDays <= 0)) {
+      throw new Error("auditRetentionDays must be a positive whole number when provided.");
+    }
     const maxUploadBytes = (props.maxUploadMb ?? 20) * 1024 * 1024;
 
     // ---- codeconquest audit platform ----
-    // On-demand billing: project items (findings, reviews, audit log) are
+    // On-demand billing: project items (findings and reviews) are
     // several KB each, which 1 provisioned WCU would throttle.
     const auditTable = new dynamodb.Table(this, "AuditTable", {
       partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
@@ -62,6 +70,15 @@ export class AwsStarterStack extends cdk.Stack {
       indexName: "gsi1",
       partitionKey: { name: "gsi1pk", type: dynamodb.AttributeType.STRING },
       sortKey: { name: "gsi1sk", type: dynamodb.AttributeType.STRING },
+    });
+
+    const auditEventsTable = new dynamodb.Table(this, "AuditEventsTable", {
+      partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
+      sortKey: { name: "sk", type: dynamodb.AttributeType.STRING },
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      encryption: dynamodb.TableEncryption.DEFAULT,
+      removalPolicy: cdk.RemovalPolicy.RETAIN,
+      ...(props.auditRetentionDays ? { timeToLiveAttribute: "expiresAt" } : {}),
     });
 
     const uploadBucket = new s3.Bucket(this, "UploadBucket", {
@@ -96,6 +113,8 @@ export class AwsStarterStack extends cdk.Stack {
       reservedConcurrentExecutions: 3,
       environment: {
         AUDIT_TABLE_NAME: auditTable.tableName,
+        AUDIT_EVENTS_TABLE_NAME: auditEventsTable.tableName,
+        ...(props.auditRetentionDays ? { AUDIT_RETENTION_DAYS: String(props.auditRetentionDays) } : {}),
         UPLOAD_BUCKET_NAME: uploadBucket.bucketName,
         ANALYZER: analyzer,
         BEDROCK_MODEL_ID: bedrockModelId,
@@ -105,6 +124,7 @@ export class AwsStarterStack extends cdk.Stack {
       bundling: { externalModules: [], minify: true, sourceMap: true },
     });
     auditTable.grantReadWriteData(pipelineFn);
+    auditEventsTable.grant(pipelineFn, "dynamodb:PutItem", "dynamodb:TransactWriteItems");
     uploadBucket.grantReadWrite(pipelineFn);
     if (analyzer === "bedrock") {
       pipelineFn.addToRolePolicy(
@@ -180,6 +200,8 @@ export class AwsStarterStack extends cdk.Stack {
       environment: {
         TABLE_NAME: table.tableName,
         AUDIT_TABLE_NAME: auditTable.tableName,
+        AUDIT_EVENTS_TABLE_NAME: auditEventsTable.tableName,
+        ...(props.auditRetentionDays ? { AUDIT_RETENTION_DAYS: String(props.auditRetentionDays) } : {}),
         UPLOAD_BUCKET_NAME: uploadBucket.bucketName,
         AUTH_MODE: props.enableCognitoAuth ? "cognito" : "demo",
         MAX_UPLOAD_BYTES: String(maxUploadBytes),
@@ -193,6 +215,7 @@ export class AwsStarterStack extends cdk.Stack {
     });
     table.grantReadWriteData(handler);
     auditTable.grantReadWriteData(handler);
+    auditEventsTable.grant(handler, "dynamodb:PutItem", "dynamodb:Query", "dynamodb:TransactWriteItems");
     // Needed to sign upload links; the links only allow the exact key and size limit.
     uploadBucket.grantPut(handler, "uploads/*");
 
@@ -278,6 +301,7 @@ export class AwsStarterStack extends cdk.Stack {
     });
     new cdk.CfnOutput(this, "ItemsTableName", { value: table.tableName });
     new cdk.CfnOutput(this, "AuditTableName", { value: auditTable.tableName });
+    new cdk.CfnOutput(this, "AuditEventsTableName", { value: auditEventsTable.tableName });
     new cdk.CfnOutput(this, "UploadBucketName", { value: uploadBucket.bucketName });
     new cdk.CfnOutput(this, "AnalysisStateMachineArn", { value: stateMachine.stateMachineArn });
     new cdk.CfnOutput(this, "Analyzer", { value: analyzer === "bedrock" ? `bedrock:${bedrockModelId}` : "heuristic" });

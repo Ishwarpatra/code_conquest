@@ -78,7 +78,7 @@ function view(p: Project) {
   return rest;
 }
 
-function report(p: Project) {
+function report(p: Project, audit: Awaited<ReturnType<AuditStore["getAuditEvents"]>>) {
   return {
     project: { id: p.id, name: p.name, description: p.description, ownerName: p.ownerName, version: p.version, status: p.status, file: p.file ?? null },
     score: p.score ?? null,
@@ -87,7 +87,7 @@ function report(p: Project) {
     findings: p.findings,
     questions: p.questions,
     decisions: p.reviews,
-    audit: p.audit,
+    audit,
     generatedAt: new Date().toISOString(),
   };
 }
@@ -236,7 +236,9 @@ export function createAuditApi(deps: AuditApiDeps) {
       }
 
       if (sub === "report" && method === "GET" && !subId) {
-        return json(200, { report: report(await loadVisible(id, actor)) });
+        const project = await loadVisible(id, actor);
+        const audit = await deps.store.getAuditEvents(id);
+        return json(200, { report: report(project, audit) });
       }
     }
 

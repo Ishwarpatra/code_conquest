@@ -15,7 +15,12 @@ const analyzer: Analyzer =
     : new BedrockAnalyzer(new BedrockRuntimeClient({}), process.env.BEDROCK_MODEL_ID ?? "global.anthropic.claude-haiku-5-5");
 
 const deps = {
-  store: new DynamoAuditStore(doc, process.env.AUDIT_TABLE_NAME ?? "missing-table"),
+  store: new DynamoAuditStore(
+    doc,
+    process.env.AUDIT_TABLE_NAME ?? "missing-table",
+    process.env.AUDIT_EVENTS_TABLE_NAME ?? "missing-audit-events-table",
+    process.env.AUDIT_RETENTION_DAYS ? Number(process.env.AUDIT_RETENTION_DAYS) : undefined,
+  ),
   storage: new S3FileStorage(new S3Client({}), process.env.UPLOAD_BUCKET_NAME ?? "missing-bucket"),
   analyzer,
   now: () => new Date().toISOString(),

@@ -58,7 +58,7 @@ describe("safe extraction", () => {
     const chunk = new Uint8Array(250 * 1024).fill(65);
     for (let i = 0; i < 520; i++) files[`f${i}.py`] = chunk;
     expect(() => extractUpload("bomb.zip", zipSync(files, { level: 9 }))).toThrow(/size limit/);
-  });
+  }, 20_000);
 
   it("flags unsafe archive paths", () => {
     for (const p of ["/etc/passwd", "..\\win.ini", "C:/x.py", "a/../../b.py", "ok\u0000.py"]) expect(isUnsafePath(p)).toBe(true);

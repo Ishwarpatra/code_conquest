@@ -90,6 +90,7 @@ export interface ScoreResult {
 }
 
 export interface AuditEvent {
+  id: string;
   at: string;
   actorId: string;
   actorName: string;
